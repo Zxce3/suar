@@ -24,6 +24,8 @@ enum Command {
         #[arg(long)]
         email: Option<String>,
     },
+    /// Reset the administrator password and sign out every session
+    Passwd,
     /// Apply database changes after an upgrade
     Migrate,
     /// Run the dashboard, API and worker
@@ -86,6 +88,7 @@ fn main() -> ExitCode {
                 )
             }
             Command::Install { email } => ("install", install(email).await.map_err(Some)),
+            Command::Passwd => ("passwd", passwd().await.map_err(Some)),
             Command::Migrate => ("migrate", migrate().await.map_err(Some)),
         }
     });
@@ -133,17 +136,38 @@ async fn install(email: Option<String>) -> Result<(), Error> {
     if !auth::valid_email(&email) {
         return Err("a valid email is required".into());
     }
-    let password = read_password(&format!("Password (min {} characters): ", auth::MIN_PASSWORD))?;
+    let password = new_password("Password")?;
+    let db = db::open(&config.data_dir).await?;
+    auth::create_admin(&db, &email, &password).await?;
+    db.close().await;
+    println!("Suar is installed. Start it with `suar serve` and sign in as {email}.");
+    Ok(())
+}
+
+/// Asks twice on a terminal; reads one line when piped.
+fn new_password(label: &str) -> Result<String, Error> {
+    let password = read_password(&format!("{label} (min {} characters): ", auth::MIN_PASSWORD))?;
     if std::io::stdin().is_terminal() && read_password("Repeat password: ")? != password {
         return Err("passwords do not match".into());
     }
     if password.len() < auth::MIN_PASSWORD {
         return Err(format!("the password must be at least {} characters", auth::MIN_PASSWORD).into());
     }
+    Ok(password)
+}
+
+async fn passwd() -> Result<(), Error> {
+    let config = Config::from_env();
+    if !db::path(&config.data_dir).exists() {
+        return Err("not installed. Run: suar install".into());
+    }
     let db = db::open(&config.data_dir).await?;
-    auth::create_admin(&db, &email, &password).await?;
+    if !auth::admin_exists(&db).await? {
+        return Err("not installed. Run: suar install".into());
+    }
+    auth::set_password(&db, &new_password("New password")?).await?;
     db.close().await;
-    println!("Suar is installed. Start it with `suar serve` and sign in as {email}.");
+    println!("Password changed. Every session has been signed out.");
     Ok(())
 }
 

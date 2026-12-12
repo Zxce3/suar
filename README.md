@@ -145,6 +145,7 @@ PocketBase data is not imported.
 | --- | --- |
 | `suar install [--email=EMAIL]` | Create the database and the administrator |
 | `suar serve [--listen=ADDR]` | Dashboard, API and worker |
+| `suar passwd` | Reset the admin password and sign out every session |
 | `suar migrate` | Apply database changes (`serve` also does this) |
 | `suar agent --url=URL --token=T [--interval=5] [--once]` | Report this machine |
 
@@ -163,7 +164,8 @@ PocketBase data is not imported.
 | `SUAR_VERSION` | `git describe` | Version shown in the UI (build time) |
 
 Back up `SUAR_DATA_DIR` (stop the service, or use `sqlite3 suar.db ".backup copy.db"`).
-There is no password reset yet.
+Forgot the password? Run `suar passwd` on the server (with the same `SUAR_DATA_DIR`,
+as the same user).
 
 ## Security
 

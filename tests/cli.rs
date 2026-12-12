@@ -99,3 +99,35 @@ async fn passwords_verify() {
             .unwrap()
     );
 }
+
+#[tokio::test]
+async fn passwd_replaces_the_password_and_ends_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("d");
+    let out = suar(&data, &["passwd"], "a-new-password\n");
+    assert_eq!(out.status.code(), Some(1), "passwd before install");
+    assert!(!data.exists(), "passwd must not create an instance");
+
+    let email = "--email=admin@example.com";
+    assert!(
+        suar(&data, &["install", email], &format!("{PASSWORD}\n"))
+            .status
+            .success()
+    );
+    let db = suar::db::open(&data).await.unwrap();
+    let session = suar::session::create(&db, 1_000_000, 3600).await.unwrap();
+    let check = |password: &'static str| suar::auth::check_credentials(&db, "admin@example.com", password);
+
+    let out = suar(&data, &["passwd"], "short\n");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(check(PASSWORD).await.unwrap(), "a rejected password changes nothing");
+    assert!(suar::session::find(&db, &session, 1_000_001).await.unwrap().is_some());
+
+    let out = suar(&data, &["passwd"], "a-new-password\n");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(check("a-new-password").await.unwrap());
+    assert!(!check(PASSWORD).await.unwrap());
+    assert!(suar::session::find(&db, &session, 1_000_001).await.unwrap().is_none());
+
+    assert!(!suar(&data, &["passwd", "--password=x"], "").status.success());
+}

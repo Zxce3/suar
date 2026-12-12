@@ -51,6 +51,21 @@ pub async fn create_admin(db: &Db, email: &str, password: &str) -> Result<(), Er
     Ok(())
 }
 
+/// Replaces the password, signs out every session and forgets failed logins, so an
+/// administrator who is locked out can get back in at once.
+pub async fn set_password(db: &Db, password: &str) -> Result<(), Error> {
+    let hash = hash_password(password)?;
+    let mut tx = db.begin().await?;
+    sqlx::query("UPDATE admin SET password_hash = ?")
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM sessions").execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM login_failures").execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn check_credentials(db: &Db, email: &str, password: &str) -> Result<bool, Error> {
     let row: Option<(String, String)> = sqlx::query_as("SELECT email, password_hash FROM admin")
         .fetch_optional(db)
