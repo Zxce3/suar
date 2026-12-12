@@ -1,0 +1,8 @@
+.settings { max-width: 860px; }
+.list { list-style: none; margin: var(--s2) 0 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.list .grow { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.list .actions { display: flex; gap: var(--s2); margin-left: auto; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s2); }
+.hint { color: var(--dim); font-size: var(--t2); margin-top: var(--s2); max-width: 70ch; }
+.fields { display: grid; gap: 0 var(--s3); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

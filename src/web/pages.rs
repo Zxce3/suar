@@ -18,13 +18,36 @@ pub(crate) fn asset(name: &str) -> String {
     String::from_utf8_lossy(&file.data).into_owned()
 }
 
+/// Concatenates the embedded files a page needs; pages without their own file get the shared ones.
+fn bundle(folder: &str, shared: &[&str], page: &str, extension: &str) -> String {
+    let own = format!("{folder}/{page}.{extension}");
+    let mut out = String::new();
+    for name in shared {
+        out.push_str(&asset(&format!("{folder}/{name}.{extension}")));
+    }
+    if Assets::get(&own).is_some() {
+        out.push_str(&asset(&own));
+    }
+    out
+}
+
+fn styles(page: &str) -> String {
+    let dashboard_like = if page == "server" { "server" } else { page };
+    bundle("css", &["base", "parts"], dashboard_like, "css")
+}
+
+/// One script per page, wrapped so nothing leaks into the global scope.
+fn scripts(page: &str) -> String {
+    format!("(() => {{\n'use strict';\n{}}})();\n", bundle("js", &["core", "parts"], page, "js"))
+}
+
 type Links = &'static [(&'static str, &'static str, &'static str)];
 
 const ADMIN_LINKS: Links = &[
     ("dashboard", "/dashboard", "Servers"),
     ("monitors", "/monitors", "Monitors"),
     ("settings", "/settings", "Settings"),
-    ("status", "/status", "Status page"),
+    ("status", "/status", "Status"),
 ];
 const PUBLIC_LINKS: Links = &[("status", "/status", "Status")];
 
@@ -34,6 +57,8 @@ struct Frame<'a> {
     nonce: &'a str,
     csrf: Option<&'a str>,
     active: &'a str,
+    /// Picks the page's own stylesheet and script.
+    page: &'a str,
 }
 
 macro_rules! page_template {
@@ -71,8 +96,8 @@ macro_rules! render {
             links: if frame.csrf.is_some() { ADMIN_LINKS } else { PUBLIC_LINKS },
             version: crate::VERSION,
             theme_js: asset("theme.js"),
-            css: asset("style.css"),
-            app_js: asset("app.js"),
+            css: styles(frame.page),
+            app_js: scripts(frame.page),
             $($field: $value,)*
         };
         let html = template.render()?;
@@ -87,6 +112,7 @@ fn frame<'a>(ctx: &'a Ctx, title: &'static str) -> Frame<'a> {
         nonce: &ctx.nonce,
         csrf: ctx.session.as_ref().map(|s| s.csrf.as_str()),
         active: if path == "server" { "dashboard" } else { path },
+        page: path,
     }
 }
 

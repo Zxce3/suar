@@ -1,0 +1,13 @@
+.toolbar .search { width: 220px; }
+.table-wrap { overflow-x: auto; padding: 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: var(--t1); color: var(--dim); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td a { font-weight: 650; color: var(--ink); }
+td .meter { grid-template-columns: minmax(50px, 1fr) 58px; }
+@media (max-width: 720px) {
+    .toolbar { width: 100%; }
+    .toolbar .search { width: 100%; }
+    #view { display: none; }
+}

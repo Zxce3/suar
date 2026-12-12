@@ -1,11 +1,13 @@
 {% extends "layout.html" %}
 {% block content %}
-        <div class="auth-wrap">
-            <div class="card auth-card" style="width:min(560px,100%)">
-                <h1>Set up Suar</h1>
-                <p class="muted">Suar is not installed yet. Create the administrator from the command line on the server:</p>
-                <pre><code>suar install</code></pre>
-                <p class="muted">You will be asked for an email and a password (hidden). Reload this page when it finishes.</p>
-            </div>
+    <div class="auth">
+        <div class="mark">{% include "mark.svg" %}</div>
+        <h1>Set up suar</h1>
+        <p class="tagline">One binary, every server in sight.</p>
+        <div class="panel">
+            <p>There is no administrator yet. Create one from the command line on the server:</p>
+            <pre><code>suar install</code></pre>
+            <p>You will be asked for an email and a password. Reload this page when it finishes.</p>
         </div>
+    </div>
 {% endblock %}

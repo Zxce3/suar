@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>{{ title }} · Suar</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%235637c9'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='12' cy='9' r='2.4'/%3E%3Cpath d='M10.8 12.4h2.4L15.5 21h-7z'/%3E%3C/g%3E%3Cpath d='M7.6 13.2a6.2 6.2 0 0 1 0-8.4M16.4 4.8a6.2 6.2 0 0 1 0 8.4' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
     {%- if let Some(csrf) = csrf %}
     <meta name="csrf-token" content="{{ csrf }}">
     {%- endif %}
@@ -14,28 +15,31 @@
 {{ css|safe }}    </style>
 </head>
 <body>
+    <a class="skip" href="#main">Skip to content</a>
     <header class="topbar">
         <div class="topbar-inner">
-            <a class="brand" href="{% if csrf.is_some() %}/dashboard{% else %}/status{% endif %}"><span class="brand-dot"></span>Suar <span class="badge">{{ version }}</span></a>
+            <a class="brand" href="{% if csrf.is_some() %}/dashboard{% else %}/status{% endif %}" aria-label="Suar home">{% include "mark.svg" %}<span>suar</span></a>
             <nav class="nav" aria-label="Main">
                 {%- for (key, href, label) in links %}
-                <a href="{{ href }}" class="{% if active == *key %}active{% endif %}">{{ label }}</a>
+                <a href="{{ href }}"{% if active == *key %} aria-current="page"{% endif %}>{{ label }}</a>
                 {%- endfor %}
             </nav>
             <div class="topbar-actions">
-                <button type="button" class="icon" id="theme-toggle" aria-label="Toggle theme" title="Toggle theme">◐</button>
+                <button type="button" class="icon quiet" id="theme-toggle" aria-label="Switch theme" title="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
                 {%- if let Some(csrf) = csrf %}
-                    <form method="POST" action="/?logout">
-                        <input type="hidden" name="csrf" value="{{ csrf }}">
-                        <button type="submit">Logout</button>
-                    </form>
+                <form method="POST" action="/?logout">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <button type="submit" class="icon quiet" aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></button>
+                </form>
                 {%- else %}
-                    <a class="btn" href="/login">Login</a>
+                <a class="btn" href="/login">Sign in</a>
                 {%- endif %}
             </div>
         </div>
     </header>
-    <main>{% block content %}{% endblock %}</main>
+    <div class="stale" id="stale" role="status" hidden><div><span></span><button type="button">Retry now</button></div></div>
+    <main id="main">{% block content %}{% endblock %}</main>
+    <footer class="foot">Suar {{ version }} · one binary, every server in sight</footer>
     <div class="toasts" id="toasts" aria-live="polite"></div>
     <script nonce="{{ nonce }}">
 {{ app_js|safe }}    </script>

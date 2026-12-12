@@ -299,3 +299,31 @@ async fn forwarded_for_is_only_believed_from_a_trusted_proxy() {
         "only the right-most entry counts"
     );
 }
+
+#[tokio::test]
+async fn pages_carry_the_identity_and_only_their_own_code() {
+    let app = TestApp::new(&[]).await;
+    let mut admin = app.admin().await;
+    let public = app.get(&mut Client::default(), "/login").await.body;
+    assert!(public.contains(r#"<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,"#));
+    assert!(public.contains("One binary, every server in sight."));
+
+    // A marker from each page's own script.
+    let own = [
+        ("/dashboard", "Add your first server"),
+        ("/monitors", "function monitorForm"),
+        ("/settings", "function alertList"),
+        ("/server?id=x", "function drawChart"),
+        ("/status", "The status page is turned off"),
+    ];
+    for (path, marker) in own {
+        let page = app.get(&mut admin, path).await.body;
+        for (other, text) in own {
+            assert_eq!(page.contains(text), other == path, "{path} carries {other}");
+        }
+        assert!(page.contains(marker));
+        for old in ["SIMPEDA", "simpeda", "PocketBase", "PHP", "https://cdn", "fonts.googleapis"] {
+            assert!(!page.contains(old), "{path} mentions {old}");
+        }
+    }
+}
