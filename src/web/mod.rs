@@ -1,6 +1,7 @@
 //! Request routing, mirroring the PHP front controller.
 
 mod api;
+mod download;
 mod pages;
 
 use crate::auth::{self, Error};
@@ -186,6 +187,8 @@ async fn dispatch(ctx: &mut Ctx, body: Body) -> Result<Response, Error> {
         return Ok(redirect("/install"));
     }
     match ctx.method {
+        Method::GET if ctx.path == "/download/agent" => download::agent(ctx).await,
+        Method::GET if ctx.path == "/install/agent.sh" => Ok(download::installer(ctx)),
         Method::GET => pages::get(ctx, installed).await,
         Method::POST => {
             let body = read_body(body).await;

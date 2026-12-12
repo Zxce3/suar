@@ -18,7 +18,7 @@ hmac = "0.13"
 ipnet = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy"] }
 rpassword = "7"
-rust-embed = "8"
+rust-embed = { version = "8", features = ["include-exclude"] }
 rustix = { version = "1", features = ["fs", "system"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
@@ -27,9 +27,12 @@ sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "signal", "process", "sync", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["io"] }
 
 [dev-dependencies]
 tempfile = "3"
+sha2 = "0.11"
+rustix = { version = "1", features = ["process"] }
 tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
