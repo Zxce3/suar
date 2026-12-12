@@ -26,7 +26,7 @@ MONITORS = [
     ("API health", "http", "https://api.example.com/health", 1, 88, 1),
     ("Postgres", "tcp", "db.internal.example:5432", 1, 3.2, 0),
     ("Gateway", "ping", "gw.example.net", 1, 12.4, 0),
-    ("Checkout", "http", "https://shop.example.com/checkout", 0, 10000, 1),
+    ("Checkout", "http", "https://shop.example.com/checkout", 0, 230, 1),
 ]
 
 def servers(count):

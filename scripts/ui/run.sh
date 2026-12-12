@@ -12,7 +12,7 @@ bin="$root/target/debug/suar"
 [ -x "$bin" ] || bin="$(cargo metadata --format-version 1 --no-deps | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["target_directory"])')/debug/suar"
 work="$(mktemp -d)"
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work" 2>/dev/null || true' EXIT
 
 start() { # name port
     SUAR_DATA_DIR="$work/$1" "$bin" serve --listen="127.0.0.1:$2" >"$work/$1.log" 2>&1 &
@@ -22,7 +22,7 @@ for name in demo empty; do
     printf 'demo-password-1\n' | SUAR_DATA_DIR="$work/$name" "$bin" install --email=admin@example.com >/dev/null
 done
 python3 -I scripts/ui/seed.py "$work/demo" --count "${COUNT:-8}"
-export DEMO=http://127.0.0.1:18501 EMPTY=http://127.0.0.1:18502 FRESH=http://127.0.0.1:18503 CHROME_PORT=18504
+export DEMO=http://127.0.0.1:18501 EMPTY=http://127.0.0.1:18502 FRESH=http://127.0.0.1:18503 CHROME_PORT=18504 SUAR_BIN="$bin"
 start demo 18501
 start empty 18502
 start fresh 18503
