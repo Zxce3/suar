@@ -16,11 +16,10 @@ form_urlencoded = "1"
 getrandom = "0.3"
 hmac = "0.13"
 ipnet = "2"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy"] }
 rpassword = "7"
 rust-embed = { version = "8", features = ["include-exclude"] }
 rustix = { version = "1", features = ["fs", "system"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

@@ -11,7 +11,7 @@ server-rendered askama shells whose behaviour is the ported JS; the worker is a
 tokio task inside `serve`; the agent shares the binary and reads `/proc`.
 
 **Tech Stack:** tokio, axum 0.8, sqlx 0.9 (bundled SQLite), askama, rust-embed,
-reqwest 0.13 (rustls + ring), argon2 0.6, clap.
+reqwest 0.13 (rustls + aws-lc-rs), argon2 0.6, clap.
 
 **Spec:** [spec.md](spec.md)
 
@@ -21,7 +21,7 @@ reqwest 0.13 (rustls + ring), argon2 0.6, clap.
 - Request paths, headers and the `spk_` prefix are unchanged.
 - Targets: `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`,
   `armv7-unknown-linux-musleabihf`, built with `cargo zigbuild`.
-- TLS provider is ring (verified to cross-compile to all three with zig).
+- TLS provider is rustls with aws-lc-rs (verified to cross-compile to all three with zig).
 - Aim: binary under 15 MB, idle RSS under 30 MB.
 - Conventional commits, `git commit -s`, no other trailers, never push.
 

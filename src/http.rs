@@ -1,9 +1,7 @@
 //! Outgoing HTTP.
 
-/// A client builder with the rustls crypto provider in place.
+/// A client builder: rustls (aws-lc-rs) verifying against the system's certificates.
 pub fn builder() -> reqwest::ClientBuilder {
-    // Fails only when a provider is already installed.
-    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
 }
 
