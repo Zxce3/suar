@@ -1,1 +1,109 @@
-fn main() {}
+use clap::{Parser, Subcommand};
+use std::io::{BufRead, IsTerminal, Write};
+use std::process::ExitCode;
+use suar::auth::{self, Error};
+use suar::config::Config;
+use suar::db;
+
+#[derive(Parser)]
+#[command(name = "suar", version = suar::VERSION, about = "Server Uptime, Alerts and Resources: one binary, every server in sight.")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create the database and the administrator account
+    Install {
+        /// Administrator email (asked for when omitted)
+        #[arg(long)]
+        email: Option<String>,
+    },
+    /// Apply database changes after an upgrade
+    Migrate,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("cannot start: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (name, result) = runtime.block_on(async {
+        match cli.command {
+            Command::Install { email } => ("install", install(email).await),
+            Command::Migrate => ("migrate", migrate().await),
+        }
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{name} failed: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn read_line(prompt: &str) -> Result<String, Error> {
+    if std::io::stdin().is_terminal() {
+        eprint!("{prompt}");
+        std::io::stderr().flush()?;
+    }
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+/// Never echoed on a terminal; one line of stdin when piped.
+fn read_password(prompt: &str) -> Result<String, Error> {
+    if std::io::stdin().is_terminal() {
+        Ok(rpassword::prompt_password(prompt)?)
+    } else {
+        read_line(prompt)
+    }
+}
+
+async fn install(email: Option<String>) -> Result<(), Error> {
+    let config = Config::from_env();
+    let database = db::path(&config.data_dir);
+    if database.exists() && auth::admin_exists(&db::open(&config.data_dir).await?).await? {
+        return Err(format!("already installed ({} exists)", database.display()).into());
+    }
+    let email = match email {
+        Some(email) => email,
+        None => read_line("Admin email: ")?,
+    };
+    if !auth::valid_email(&email) {
+        return Err("a valid email is required".into());
+    }
+    let password = read_password(&format!("Password (min {} characters): ", auth::MIN_PASSWORD))?;
+    if std::io::stdin().is_terminal() && read_password("Repeat password: ")? != password {
+        return Err("passwords do not match".into());
+    }
+    if password.len() < auth::MIN_PASSWORD {
+        return Err(format!("the password must be at least {} characters", auth::MIN_PASSWORD).into());
+    }
+    let db = db::open(&config.data_dir).await?;
+    auth::create_admin(&db, &email, &password).await?;
+    db.close().await;
+    println!("Suar is installed. Start it with `suar serve` and sign in as {email}.");
+    Ok(())
+}
+
+async fn migrate() -> Result<(), Error> {
+    let config = Config::from_env();
+    if !db::path(&config.data_dir).exists() {
+        return Err("not installed. Run: suar install".into());
+    }
+    db::open(&config.data_dir).await?.close().await;
+    println!("Schema is up to date.");
+    Ok(())
+}
