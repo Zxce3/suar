@@ -4,6 +4,10 @@ use std::process::ExitCode;
 use suar::auth::{self, Error};
 use suar::config::Config;
 use suar::db;
+use suar::web::AppState;
+use std::future::IntoFuture;
+use std::net::SocketAddr;
+use tokio::signal::unix::{SignalKind, signal};
 
 #[derive(Parser)]
 #[command(name = "suar", version = suar::VERSION, about = "Server Uptime, Alerts and Resources: one binary, every server in sight.")]
@@ -22,6 +26,12 @@ enum Command {
     },
     /// Apply database changes after an upgrade
     Migrate,
+    /// Run the dashboard, API and worker
+    Serve {
+        /// Address to listen on (or SUAR_LISTEN, default 127.0.0.1:8000)
+        #[arg(long)]
+        listen: Option<String>,
+    },
     /// Report this machine's metrics to a dashboard
     Agent {
         /// Dashboard address (or SUAR_URL)
@@ -54,6 +64,7 @@ fn main() -> ExitCode {
     };
     let (name, result) = runtime.block_on(async {
         match cli.command {
+            Command::Serve { listen } => ("serve", serve(listen).await.map_err(Some)),
             Command::Agent { url, token, interval, once } => {
                 let options = suar::agent::Options { url, token, interval, once };
                 ("agent", match suar::agent::run(options).await {
@@ -130,5 +141,36 @@ async fn migrate() -> Result<(), Error> {
     }
     db::open(&config.data_dir).await?.close().await;
     println!("Schema is up to date.");
+    Ok(())
+}
+
+async fn serve(listen: Option<String>) -> Result<(), Error> {
+    let mut config = Config::from_env();
+    if let Some(listen) = listen {
+        config.listen = listen;
+    }
+    let listener = tokio::net::TcpListener::bind(&config.listen)
+        .await
+        .map_err(|e| format!("cannot listen on {}: {e}", config.listen))?;
+    let database = db::open(&config.data_dir).await?;
+    let state = AppState::new(database, config).await?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+
+    println!("Suar {} listening on http://{}", suar::VERSION, listener.local_addr()?);
+    if !auth::admin_exists(&state.db).await? {
+        println!("No administrator yet. Run: suar install");
+    }
+    let worker = tokio::spawn(suar::worker::run(state.clone()));
+    let service = suar::web::app(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, service).into_future();
+    // Requests are short; on a signal there is nothing worth waiting for.
+    tokio::select! {
+        result = server => result?,
+        _ = interrupt.recv() => {}
+        _ = terminate.recv() => {}
+    }
+    worker.abort();
+    state.db.close().await;
     Ok(())
 }

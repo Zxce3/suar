@@ -14,6 +14,7 @@ pub mod session;
 pub mod store;
 pub mod views;
 pub mod web;
+pub mod worker;
 
 /// Set by `build.rs` from `SUAR_VERSION` or `git describe`.
 pub const VERSION: &str = env!("SUAR_VERSION");
