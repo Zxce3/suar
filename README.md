@@ -1,12 +1,32 @@
-# Suar
+<p align="center">
+  <img src="docs/img/logo.svg" alt="Suar logo: a signal beacon" width="120">
+</p>
 
-**Server Uptime, Alerts and Resources.** One binary, every server in sight.
+<h1 align="center">Suar</h1>
+
+<p align="center">
+  <b>Server Uptime, Alerts and Resources.</b><br>
+  One binary, every server in sight.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Zxce3/suar/actions/workflows/ci.yml"><img src="https://github.com/Zxce3/suar/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/Zxce3/suar/releases/latest"><img src="https://img.shields.io/github/v/release/Zxce3/suar" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Zxce3/suar" alt="MIT license"></a>
+</p>
 
 Self-hosted server monitoring in a single static binary: dashboard, API,
 worker, agent and installer. A Rust rewrite of
 [SIMPEDA](https://github.com/Zxce3/simpeda), inspired by
 [Nezha](https://github.com/nezhahq/nezha). Monitoring only: no remote shell,
 no command execution.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/dashboard-dark.jpg">
+  <img src="docs/img/dashboard.jpg" alt="Dashboard: a summary of what needs attention, totals, and a card per server">
+</picture>
+
+## Features
 
 - **Dashboard**: CPU, memory, disk, network, load, uptime and traffic, live.
 - **History**: charts over 1h, 6h, 24h and 7d.
@@ -17,6 +37,50 @@ no command execution.
 - **Status page**: optional and public, showing only what you mark public.
 
 Data lives in an embedded SQLite database. Nothing else to install.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph servers["Your servers"]
+        A1["suar agent"]
+        A2["suar agent"]
+        A3["suar agent"]
+    end
+
+    subgraph host["Dashboard host: one suar serve process"]
+        WEB["Web UI + JSON API"]
+        W["Worker<br/>monitors, alerts, pruning"]
+        DB[("Embedded SQLite<br/>servers, metrics,<br/>monitors, alerts")]
+    end
+
+    U(["You<br/>browser"])
+    V(["Visitors"])
+    T["Websites, ports,<br/>hosts"]
+    N["Discord / Telegram /<br/>webhook"]
+
+    A1 & A2 & A3 -- "metrics every 5s<br/>(token, HTTPS)" --> WEB
+    WEB <--> DB
+    U -- "sign in" --> WEB
+    V -. "/status (opt-in)" .-> WEB
+    W <--> DB
+    W -- "HTTP / TCP / ping" --> T
+    W -- "offline, high load,<br/>monitor down, recovered" --> N
+```
+
+- Agents push metrics. The dashboard stores one sample per server per minute and keeps the latest values live.
+- The worker runs inside `suar serve`: it checks the monitors and alert rules and deletes old data.
+- The agent, the dashboard and the installer come from the same binary.
+
+## Screenshots
+
+| Server detail | Monitors |
+| --- | --- |
+| ![Server page: live values and history charts](docs/img/server.jpg) | ![Monitors: uptime ticks, latency and 24h uptime](docs/img/monitors.jpg) |
+
+| Public status page | On a phone |
+| --- | --- |
+| ![Public status page](docs/img/status.jpg) | <img src="docs/img/mobile.jpg" width="260" alt="Dashboard on a phone, with compact server rows"> |
 
 ## Install
 
