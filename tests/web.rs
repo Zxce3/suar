@@ -322,7 +322,14 @@ async fn pages_carry_the_identity_and_only_their_own_code() {
             assert_eq!(page.contains(text), other == path, "{path} carries {other}");
         }
         assert!(page.contains(marker));
-        for old in ["SIMPEDA", "simpeda", "PocketBase", "PHP", "https://cdn", "fonts.googleapis"] {
+        for old in [
+            "SIMPEDA",
+            "simpeda",
+            "PocketBase",
+            "PHP",
+            "https://cdn",
+            "fonts.googleapis",
+        ] {
             assert!(!page.contains(old), "{path} mentions {old}");
         }
     }

@@ -87,6 +87,7 @@ check('Tab reaches skip link, nav, filters and server cards', ['Skip to content'
 
 await js(`document.querySelector('#view [data-v=table]').click()`);
 check('table rows are links', await js(`document.querySelectorAll('td a[href^="/server?id="]').length === ${process.env.COUNT || 8}`));
+check('table meters stay on one line', await js(`[...document.querySelectorAll('td .meter')].every((m) => { const [b, v] = [m.querySelector('.bar'), m.querySelector('.val')].map((e) => e.getBoundingClientRect()); return v.left >= b.right && Math.abs((v.top + v.bottom) - (b.top + b.bottom)) < 8; })`));
 await js(`document.querySelector('#view [data-v=cards]').click()`);
 
 offline = true;
@@ -124,6 +125,10 @@ check('Escape closes it and returns focus', await js(`!document.querySelector('.
 await js(`document.querySelector('[data-act=chart]').click()`);
 await sleep(800);
 check('response chart dialog lists the checks', await js(`!!document.querySelector('dialog [data-ticks]') && document.querySelector('dialog').textContent.includes('Slowest')`));
+check('response time is drawn as a line', await js(`!!document.querySelector('dialog #latency path.line')`));
+await js(`document.querySelector('dialog #latency svg').focus()`);
+await press('ArrowLeft');
+check('arrow keys read response times off the chart', await js(`/Response \\d+ ms/.test(document.querySelector('dialog .chart-tip')?.textContent)`));
 await press('Escape');
 
 // ---- phones: tap targets, one-line navigation, touch ------------------------------------
@@ -147,6 +152,36 @@ await sleep(300);
 check('tap reads a check', await js(`!!document.querySelector('.monitor .ticks i.sel')`));
 await go(`${DEMO}/dashboard`);
 check('server rows are compact on a phone', await js(`Math.max(...[...document.querySelectorAll('.server')].map((e) => e.getBoundingClientRect().height)) <= 80`));
+
+// ---- every width in between: whole stat rows, unwrapped values, full chart grid ----------
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+for (const path of ['/dashboard', '/server?id=demo00000000002']) {
+    await size(1440);
+    await go(DEMO + path);
+    const bad = [];
+    for (const width of [320, 360, 390, 480, 600, 720, 721, 800, 900, 1024, 1100, 1280, 1440]) {
+        await size(width);
+        await sleep(350);
+        bad.push(...await js(`(() => {
+            const out = [], w = innerWidth;
+            if (document.documentElement.scrollWidth > w) out.push(w + ': page scrolls sideways');
+            if (document.querySelector('.topbar').getBoundingClientRect().height > 61) out.push(w + ': navigation wraps');
+            const rows = (items) => { const m = new Map(); for (const e of items) { const r = e.getBoundingClientRect(); const k = Math.round(r.top); m.set(k, (m.get(k) || 0) + r.width); } return [...m.values()]; };
+            for (const grid of document.querySelectorAll('.stats, .charts')) {
+                const full = grid.getBoundingClientRect().width, gap = 16;
+                const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+                if (rows(grid.children).some((sum) => sum < full - gap * columns)) out.push(w + ': incomplete row in ' + grid.className);
+            }
+            for (const e of document.querySelectorAll('.stat dd, .stat dd small')) {
+                const lines = new Set([...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim()).flatMap((n) => { const range = document.createRange(); range.selectNodeContents(n); return [...range.getClientRects()].map((r) => Math.round(r.top)); }));
+                if (lines.size > 1 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth) out.push(w + ': value wraps or is cut: ' + e.textContent);
+            }
+            return out;
+        })()`));
+    }
+    check(`layout holds from 320 to 1440 px on ${path}`, bad.length === 0, bad.slice(0, 6).join('; '));
+}
+await size(390);
 
 // ---- contrast (WCAG AA), names, reduced motion ------------------------------------------
 await send('Emulation.setTouchEmulationEnabled', { enabled: false });
