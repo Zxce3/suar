@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  musl:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf
+          pipx install ziglang==0.17.1 --include-deps
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$(pipx environment --value PIPX_LOCAL_VENVS)/ziglang/bin/python-zig" >> "$GITHUB_ENV"
+          cargo install cargo-zigbuild --version 0.24.1 --locked
+      - run: scripts/dist.sh
+      - name: Check the binaries are static
+        run: |
+          for f in dist/suar-x86_64 dist/suar-aarch64 dist/suar-armv7; do
+            file "$f" | grep -q 'statically linked'
+          done
+          dist/suar-x86_64 --version
