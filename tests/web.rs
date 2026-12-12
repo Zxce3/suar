@@ -313,7 +313,7 @@ async fn pages_carry_the_identity_and_only_their_own_code() {
         ("/dashboard", "Add your first server"),
         ("/monitors", "function monitorForm"),
         ("/settings", "function alertList"),
-        ("/server?id=x", "function drawChart"),
+        ("/server?id=x", "This server is offline."),
         ("/status", "The status page is turned off"),
     ];
     for (path, marker) in own {
