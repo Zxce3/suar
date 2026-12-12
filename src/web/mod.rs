@@ -14,7 +14,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Largest request body read; a longer one counts as empty.
 const MAX_BODY: usize = 65536;
@@ -25,12 +25,42 @@ pub struct AppState {
     secret: Vec<u8>,
     /// Logins are checked one at a time: the limit cannot be raced and Argon2's memory is bounded.
     login_lock: tokio::sync::Mutex<()>,
+    pub http: reqwest::Client,
+    /// The last built public status. Held while building, so a clear cannot be overtaken.
+    public_cache: tokio::sync::Mutex<Option<(Instant, serde_json::Value)>>,
 }
 
 impl AppState {
     pub async fn new(db: Db, config: Config) -> Result<Arc<Self>, Error> {
         let secret = session::secret(&db).await?;
-        Ok(Arc::new(AppState { db, config, secret, login_lock: Default::default() }))
+        let http = crate::http::json_client()?;
+        Ok(Arc::new(AppState {
+            db,
+            config,
+            secret,
+            login_lock: Default::default(),
+            http,
+            public_cache: Default::default(),
+        }))
+    }
+
+    /// The public page is open to everyone, so it is built at most once per TTL, not per visit.
+    /// Only an enabled page is cached.
+    pub async fn public_status(&self) -> Result<Option<serde_json::Value>, sqlx::Error> {
+        let ttl = Duration::from_secs(self.config.status_cache_ttl);
+        let mut cache = self.public_cache.lock().await;
+        if let Some((built, status)) = cache.as_ref()
+            && built.elapsed() < ttl
+        {
+            return Ok(Some(status.clone()));
+        }
+        let status = crate::views::public_status(&self.db, now()).await?;
+        *cache = status.clone().filter(|_| !ttl.is_zero()).map(|s| (Instant::now(), s));
+        Ok(status)
+    }
+
+    pub async fn clear_public_status(&self) {
+        *self.public_cache.lock().await = None;
     }
 }
 
