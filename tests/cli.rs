@@ -22,14 +22,23 @@ fn install_validates_and_runs_once() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("d");
     let install = |email: &str, password: &str| {
-        suar(&data, &["install", &format!("--email={email}")], &format!("{password}\n"))
+        suar(
+            &data,
+            &["install", &format!("--email={email}")],
+            &format!("{password}\n"),
+        )
     };
 
     let out = suar(&data, &["migrate"], "");
     assert_eq!(out.status.code(), Some(1), "migrate before install");
     assert!(!data.exists(), "migrate must not create an instance");
 
-    for (email, password) in [("admin@example.com", "short"), ("not-an-email", PASSWORD), ("a@localhost", PASSWORD), ("a b@example.com", PASSWORD)] {
+    for (email, password) in [
+        ("admin@example.com", "short"),
+        ("not-an-email", PASSWORD),
+        ("a@localhost", PASSWORD),
+        ("a b@example.com", PASSWORD),
+    ] {
         assert_eq!(install(email, password).status.code(), Some(1), "{email} {password}");
     }
 
@@ -47,14 +56,21 @@ fn install_validates_and_runs_once() {
 
     for entry in std::fs::read_dir(&data).unwrap() {
         let bytes = std::fs::read(entry.unwrap().path()).unwrap();
-        assert!(!bytes.windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes()), "password stored in clear");
+        assert!(
+            !bytes.windows(PASSWORD.len()).any(|w| w == PASSWORD.as_bytes()),
+            "password stored in clear"
+        );
     }
 }
 
 #[test]
 fn password_is_not_an_argument() {
     let dir = tempfile::tempdir().unwrap();
-    let out = suar(dir.path(), &["install", "--email=a@example.com", &format!("--password={PASSWORD}")], "");
+    let out = suar(
+        dir.path(),
+        &["install", "--email=a@example.com", &format!("--password={PASSWORD}")],
+        "",
+    );
     assert!(!out.status.success());
 }
 
@@ -63,9 +79,23 @@ async fn passwords_verify() {
     let dir = tempfile::tempdir().unwrap();
     let db = suar::db::open(dir.path()).await.unwrap();
     assert!(!suar::auth::admin_exists(&db).await.unwrap());
-    suar::auth::create_admin(&db, "Admin@Example.com", PASSWORD).await.unwrap();
+    suar::auth::create_admin(&db, "Admin@Example.com", PASSWORD)
+        .await
+        .unwrap();
     assert!(suar::auth::admin_exists(&db).await.unwrap());
-    assert!(suar::auth::check_credentials(&db, "admin@example.com", PASSWORD).await.unwrap());
-    assert!(!suar::auth::check_credentials(&db, "admin@example.com", "wrong-password").await.unwrap());
-    assert!(!suar::auth::check_credentials(&db, "other@example.com", PASSWORD).await.unwrap());
+    assert!(
+        suar::auth::check_credentials(&db, "admin@example.com", PASSWORD)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !suar::auth::check_credentials(&db, "admin@example.com", "wrong-password")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !suar::auth::check_credentials(&db, "other@example.com", PASSWORD)
+            .await
+            .unwrap()
+    );
 }

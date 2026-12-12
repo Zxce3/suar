@@ -5,6 +5,9 @@ use crate::loose::{num, round2};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
+/// ts, then `FIELDS`.
+type Row = (i64, f64, f64, f64, f64, f64, f64, f64);
+
 const BUCKETS: f64 = 240.0;
 const FIELDS: [&str; 7] = ["cpu", "mem", "swap", "disk", "load1", "rx_speed", "tx_speed"];
 
@@ -19,7 +22,7 @@ pub fn range_seconds(range: Option<&str>) -> i64 {
 
 pub async fn server(db: &Db, id: &str, range: Option<&str>, now: i64) -> Result<Value, sqlx::Error> {
     let from = now - range_seconds(range);
-    let rows: Vec<(i64, f64, f64, f64, f64, f64, f64, f64)> = sqlx::query_as(
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT ts, cpu, mem, swap, disk, load1, rx_speed, tx_speed FROM metrics WHERE server = ? AND ts >= ? ORDER BY ts",
     )
     .bind(id)

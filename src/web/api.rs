@@ -61,7 +61,10 @@ async fn report(ctx: &Ctx, body: Body) -> Result<Response, Error> {
     let metrics = ingest::metrics(metrics);
     let mut live = metrics.clone();
     live.insert("ts".into(), j!(now));
-    let host = body.get("host").and_then(ingest::host).map(|h| Value::Object(h).to_string());
+    let host = body
+        .get("host")
+        .and_then(ingest::host)
+        .map(|h| Value::Object(h).to_string());
     let mut last_history = server.last_history;
     if now - last_history >= HISTORY_INTERVAL {
         let value = |key: &str| metrics.get(key).and_then(Value::as_f64).unwrap_or(0.0);
@@ -138,12 +141,20 @@ pub(super) async fn handle(ctx: &Ctx, body: Body) -> Result<Response, Error> {
     response
 }
 
-async fn route(ctx: &Ctx, resource: &str, id: Option<&str>, action: Option<&str>, input: &Input) -> Result<Response, Error> {
+async fn route(
+    ctx: &Ctx,
+    resource: &str,
+    id: Option<&str>,
+    action: Option<&str>,
+    input: &Input,
+) -> Result<Response, Error> {
     let (db, config) = (&ctx.state.db, &ctx.state.config);
     let method = ctx.method.as_str();
     let range = ctx.param("range");
     match (method, resource, id) {
-        ("GET", "servers", Some(id)) if action == Some("history") => ok(history::server(db, id, range.as_deref(), now()).await?),
+        ("GET", "servers", Some(id)) if action == Some("history") => {
+            ok(history::server(db, id, range.as_deref(), now()).await?)
+        }
         ("GET", "servers", Some(id)) => match store::server(db, id).await? {
             Some(row) => ok(views::server(&row, true, now())),
             None => not_found(),
@@ -151,7 +162,11 @@ async fn route(ctx: &Ctx, resource: &str, id: Option<&str>, action: Option<&str>
         ("GET", "servers", None) => ok(j!({"servers": views::servers(db, true, now()).await?, "time": now()})),
         ("POST", "servers", Some(id)) if action == Some("token") => {
             let (token, hash) = new_token();
-            let done = sqlx::query("UPDATE servers SET token_hash = ? WHERE id = ?").bind(hash).bind(id).execute(db).await?;
+            let done = sqlx::query("UPDATE servers SET token_hash = ? WHERE id = ?")
+                .bind(hash)
+                .bind(id)
+                .execute(db)
+                .await?;
             if done.rows_affected() == 0 {
                 return not_found();
             }
@@ -244,7 +259,13 @@ async fn route(ctx: &Ctx, resource: &str, id: Option<&str>, action: Option<&str>
             None => ok(views::settings(db, config).await?),
         },
         ("POST", "settings", Some("test")) => {
-            let sent = notify::send(db, &ctx.state.http, "Suar test", "If you can read this, notifications work.").await;
+            let sent = notify::send(
+                db,
+                &ctx.state.http,
+                "Suar test",
+                "If you can read this, notifications work.",
+            )
+            .await;
             let status = if sent { StatusCode::OK } else { StatusCode::BAD_GATEWAY };
             Ok(json(status, j!({"sent": sent})))
         }
@@ -315,7 +336,11 @@ async fn save_settings(ctx: &Ctx, input: &Input) -> Result<Option<&'static str>,
     let set = |key: &str| input.get(key).filter(|v| !v.is_null());
     if let Some(value) = set("site_title") {
         let title = loose::clip(loose::trim(&loose::text(value)), 80);
-        let title = if title.is_empty() { "Server Status".to_owned() } else { title };
+        let title = if title.is_empty() {
+            "Server Status".to_owned()
+        } else {
+            title
+        };
         store::set_setting(db, "site_title", &j!(title)).await?;
     }
     if let Some(value) = set("public_status") {

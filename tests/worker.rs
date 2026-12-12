@@ -16,8 +16,14 @@ async fn sink() -> (String, Hooks) {
     let hooks = Hooks::default();
     let seen = hooks.clone();
     let router = Router::new()
-        .route("/hook", post(move |body: String| async move { seen.lock().unwrap().push(serde_json::from_str(&body).unwrap()) }))
-        .route("/slow", get(|| async { tokio::time::sleep(Duration::from_secs(1)).await }))
+        .route(
+            "/hook",
+            post(move |body: String| async move { seen.lock().unwrap().push(serde_json::from_str(&body).unwrap()) }),
+        )
+        .route(
+            "/slow",
+            get(|| async { tokio::time::sleep(Duration::from_secs(1)).await }),
+        )
         .route("/teapot", get(|| async { axum::http::StatusCode::IM_A_TEAPOT }))
         .route("/hop", get(|| async { axum::response::Redirect::temporary("/slow") }))
         .route("/loop", get(|| async { axum::response::Redirect::temporary("/loop") }))
@@ -33,17 +39,36 @@ async fn exec(app: &TestApp, sql: &'static str) {
 }
 
 async fn count(app: &TestApp, sql: &'static str) -> i64 {
-    sqlx::query_as::<_, (i64,)>(sql).fetch_one(&app.state.db).await.unwrap().0
+    sqlx::query_as::<_, (i64,)>(sql)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+        .0
 }
 
 async fn server(app: &TestApp, id: &str, name: &str, seen: i64, live: Value) {
     sqlx::query("INSERT INTO servers (id, name, token_hash, last_seen, live) VALUES (?, ?, ?, ?, ?)")
-        .bind(id).bind(name).bind(id).bind(seen).bind(live.to_string())
-        .execute(&app.state.db).await.unwrap();
+        .bind(id)
+        .bind(name)
+        .bind(id)
+        .bind(seen)
+        .bind(live.to_string())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn monitor(app: &TestApp, id: &str, kind: &str, target: &str, interval: i64, timeout: i64, last_run: i64, fails: i64) {
+async fn monitor(
+    app: &TestApp,
+    id: &str,
+    kind: &str,
+    target: &str,
+    interval: i64,
+    timeout: i64,
+    last_run: i64,
+    fails: i64,
+) {
     sqlx::query("INSERT INTO monitors (id, name, type, target, interval, timeout, last_run, fail_streak) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(id).bind(id).bind(kind).bind(target).bind(interval).bind(timeout).bind(last_run).bind(fails)
         .execute(&app.state.db).await.unwrap();
@@ -52,13 +77,17 @@ async fn monitor(app: &TestApp, id: &str, kind: &str, target: &str, interval: i6
 const OPEN: &str = "SELECT count(*) FROM alert_events WHERE resolved = 0";
 
 async fn evaluate(app: &TestApp, breach: &mut HashMap<String, i64>, now: i64) {
-    worker::evaluate_alerts(&app.state.db, &app.state.http, breach, now).await.unwrap();
+    worker::evaluate_alerts(&app.state.db, &app.state.http, breach, now)
+        .await
+        .unwrap();
 }
 
 async fn webhook(app: &TestApp, url: &str) {
     sqlx::query("INSERT INTO settings (key, value) VALUES ('notify', ?)")
         .bind(json!({"type": "webhook", "url": url}).to_string())
-        .execute(&app.state.db).await.unwrap();
+        .execute(&app.state.db)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -78,7 +107,14 @@ async fn alerts_are_keyed_by_record_id() {
     assert_eq!(count(&app, OPEN).await, 2, "a rename raises nothing");
     exec(&app, "UPDATE servers SET last_seen = 1000030 WHERE id = 'srva'").await;
     evaluate(&app, &mut breach, now + 30).await;
-    assert_eq!(count(&app, "SELECT count(*) FROM alert_events WHERE resolved = 1 AND ref = 'srva'").await, 1);
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM alert_events WHERE resolved = 1 AND ref = 'srva'"
+        )
+        .await,
+        1
+    );
     assert_eq!(count(&app, OPEN).await, 1);
 }
 
@@ -100,17 +136,28 @@ async fn load_alerts_need_to_be_sustained_except_disk() {
     exec(&app, r#"UPDATE servers SET live = '{"cpu": 5, "disk": 90}'"#).await;
     evaluate(&app, &mut breach, now + 121).await;
     assert_eq!(count(&app, OPEN).await, 1);
-    let messages: Vec<String> = hooks.lock().unwrap().iter().map(|h| h["message"].as_str().unwrap().to_owned()).collect();
-    assert_eq!(messages, [
-        "[ALERT] box Disk\nbox Disk is at 90.0% (limit 90%)",
-        "[ALERT] box CPU\nbox CPU is at 95.2% (limit 90%)",
-        "[OK] box CPU\nbox CPU is back to normal (5%)",
-    ]);
+    let messages: Vec<String> = hooks
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h["message"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "[ALERT] box Disk\nbox Disk is at 90.0% (limit 90%)",
+            "[ALERT] box CPU\nbox CPU is at 95.2% (limit 90%)",
+            "[OK] box CPU\nbox CPU is back to normal (5%)",
+        ]
+    );
     let first = hooks.lock().unwrap()[0].clone();
     assert_eq!(first["title"], "[ALERT] box Disk");
     assert!(first["time"].as_str().unwrap().ends_with("+00:00"));
 
-    sqlx::query("INSERT INTO settings (key, value) VALUES ('alerts', '{\"disk\": 0}')").execute(&app.state.db).await.unwrap();
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('alerts', '{\"disk\": 0}')")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     evaluate(&app, &mut breach, now + 122).await;
     assert_eq!(count(&app, OPEN).await, 0, "disabling a limit resolves its alert");
 }
@@ -130,8 +177,20 @@ async fn offline_and_monitor_alerts() {
     evaluate(&app, &mut breach, now).await;
     exec(&app, "UPDATE monitors SET fail_streak = 0").await;
     evaluate(&app, &mut breach, now).await;
-    let messages: Vec<String> = hooks.lock().unwrap().iter().map(|h| h["text"].as_str().unwrap().to_owned()).collect();
-    assert_eq!(messages, ["box has not reported for 61s", "Monitor m1 (h:1) is down", "Monitor m1 is up again"]);
+    let messages: Vec<String> = hooks
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "box has not reported for 61s",
+            "Monitor m1 (h:1) is down",
+            "Monitor m1 is up again"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -166,10 +225,16 @@ async fn due_checks_run_concurrently() {
     let started = Instant::now();
     worker::run_due_monitors(&app.state.db, now).await.unwrap();
     let took = started.elapsed();
-    assert!(took < Duration::from_secs(4), "seven 1-second checks sequentially would take 7s, took {took:?}");
+    assert!(
+        took < Duration::from_secs(4),
+        "seven 1-second checks sequentially would take 7s, took {took:?}"
+    );
 
-    let rows: Vec<(String, bool, i64, i64)> = sqlx::query_as("SELECT id, last_ok, fail_streak, last_run FROM monitors ORDER BY id")
-        .fetch_all(&app.state.db).await.unwrap();
+    let rows: Vec<(String, bool, i64, i64)> =
+        sqlx::query_as("SELECT id, last_ok, fail_streak, last_run FROM monitors ORDER BY id")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
     let of = |id: &str| rows.iter().find(|r| r.0 == id).map(|r| (r.1, r.2, r.3)).unwrap();
     assert_eq!(of("slow3"), (true, 0, now));
     assert_eq!(of("up"), (true, 0, now));
@@ -179,9 +244,16 @@ async fn due_checks_run_concurrently() {
     assert_eq!(of("loop"), (false, 1, now));
     assert_eq!(of("notdue"), (false, 0, now - 30));
     assert_eq!(count(&app, "SELECT count(*) FROM monitor_results").await, 11);
-    let (status, error): (i64, String) = sqlx::query_as("SELECT status, error FROM monitor_results WHERE monitor = 'slow1'").fetch_one(&app.state.db).await.unwrap();
+    let (status, error): (i64, String) =
+        sqlx::query_as("SELECT status, error FROM monitor_results WHERE monitor = 'slow1'")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
     assert_eq!((status, error.as_str()), (200, ""));
-    let (latency,): (f64,) = sqlx::query_as("SELECT last_latency FROM monitors WHERE id = 'slow1'").fetch_one(&app.state.db).await.unwrap();
+    let (latency,): (f64,) = sqlx::query_as("SELECT last_latency FROM monitors WHERE id = 'slow1'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
     assert!((900.0..3000.0).contains(&latency), "{latency}");
 }
 
@@ -193,7 +265,10 @@ async fn ping_and_unexpected_status() {
         assert!(r.ok && r.latency > 0.0, "{r:?}");
     }
     let r = worker::check("http", &format!("{url}/teapot"), 5, 0).await;
-    assert_eq!((r.ok, r.status, r.error.as_str()), (false, 418, "Unexpected status 418"));
+    assert_eq!(
+        (r.ok, r.status, r.error.as_str()),
+        (false, 418, "Unexpected status 418")
+    );
     let r = worker::check("tcp", "127.0.0.1:99999", 2, 0).await;
     assert!(!r.ok && !r.error.is_empty());
     assert_eq!(worker::check("dns", "x", 2, 0).await.error, "Unknown monitor type");
@@ -217,8 +292,16 @@ async fn a_monitor_deleted_during_its_check_is_ignored() {
 #[tokio::test]
 async fn prune_deletes_every_expired_row() {
     let app = TestApp::new(&[]).await;
-    exec(&app, "INSERT INTO servers (id, name, token_hash) VALUES ('s', 's', 's')").await;
-    exec(&app, "INSERT INTO monitors (id, name, type, target) VALUES ('m', 'm', 'ping', 'h')").await;
+    exec(
+        &app,
+        "INSERT INTO servers (id, name, token_hash) VALUES ('s', 's', 's')",
+    )
+    .await;
+    exec(
+        &app,
+        "INSERT INTO monitors (id, name, type, target) VALUES ('m', 'm', 'ping', 'h')",
+    )
+    .await;
     let now = suar::web::now();
     let (old, fresh) = (now - 30 * 86400, now - 3600);
     for (ts, n) in [(old, 1230), (fresh, 5)] {
@@ -226,15 +309,27 @@ async fn prune_deletes_every_expired_row() {
             .bind(n).bind(ts).execute(&app.state.db).await.unwrap();
     }
     for (ts, ok) in [(old, true), (old, false)] {
-        sqlx::query("INSERT INTO monitor_results (monitor, ts, ok) VALUES ('m', ?, ?)").bind(ts).bind(ok).execute(&app.state.db).await.unwrap();
+        sqlx::query("INSERT INTO monitor_results (monitor, ts, ok) VALUES ('m', ?, ?)")
+            .bind(ts)
+            .bind(ok)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
     }
     for (id, ts, resolved) in [("a", old, true), ("b", old, false), ("c", fresh, true)] {
         sqlx::query("INSERT INTO alert_events (id, kind, ref, subject, message, ts, resolved) VALUES (?, 'offline', 'r', 's', 'm', ?, ?)")
             .bind(id).bind(ts).bind(resolved).execute(&app.state.db).await.unwrap();
     }
-    assert!(!worker::prune(&app.state.db, 7, 500, Duration::ZERO).await.unwrap(), "out of budget");
+    assert!(
+        !worker::prune(&app.state.db, 7, 500, Duration::ZERO).await.unwrap(),
+        "out of budget"
+    );
     assert_eq!(count(&app, "SELECT count(*) FROM metrics").await, 735, "one batch");
-    assert!(worker::prune(&app.state.db, 7, 500, Duration::from_secs(30)).await.unwrap());
+    assert!(
+        worker::prune(&app.state.db, 7, 500, Duration::from_secs(30))
+            .await
+            .unwrap()
+    );
     assert_eq!(count(&app, "SELECT count(*) FROM metrics").await, 5);
     assert_eq!(count(&app, "SELECT count(*) FROM monitor_results").await, 0);
     assert_eq!(count(&app, "SELECT count(*) FROM alert_events").await, 2);

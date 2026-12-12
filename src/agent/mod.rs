@@ -42,9 +42,13 @@ impl Target {
         if !url.starts_with("http://") && !url.starts_with("https://") {
             return None;
         }
-        let interval = pick(&options.interval, "SUAR_INTERVAL")
-            .map_or(5, |v| crate::loose::int(&Value::from(v)).max(1) as u64);
-        Some(Target { url: format!("{url}/api/agent/report"), token, interval })
+        let interval =
+            pick(&options.interval, "SUAR_INTERVAL").map_or(5, |v| crate::loose::int(&Value::from(v)).max(1) as u64);
+        Some(Target {
+            url: format!("{url}/api/agent/report"),
+            token,
+            interval,
+        })
     }
 }
 
@@ -71,7 +75,10 @@ async fn post(client: &reqwest::Client, target: &Target, payload: &Value) -> Res
         return Ok(());
     }
     let body = response.text().await.unwrap_or_default();
-    Err((format!("HTTP {status} {}", crate::loose::clip(&body, 500)), status == 401))
+    Err((
+        format!("HTTP {status} {}", crate::loose::clip(&body, 500)),
+        status == 401,
+    ))
 }
 
 async fn report_forever(client: reqwest::Client, target: Target, once: bool) -> i32 {

@@ -39,7 +39,14 @@ fn suar(dir: &Path, args: &[&str], stdin: &str) -> (i32, String) {
         .unwrap();
     let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
     let out = child.wait_with_output().unwrap();
-    (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    (
+        out.status.code().unwrap_or(-1),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
 }
 
 fn serve(dir: &Path) -> (Server, String) {
@@ -65,11 +72,25 @@ struct Browser {
 
 impl Browser {
     fn new(base: &str) -> Self {
-        let http = suar::http::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
-        Browser { http, base: base.into(), cookies: Default::default(), csrf: String::new() }
+        let http = suar::http::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        Browser {
+            http,
+            base: base.into(),
+            cookies: Default::default(),
+            csrf: String::new(),
+        }
     }
 
-    async fn send(&mut self, method: &str, path: &str, content_type: &str, body: String) -> (u16, String, reqwest::header::HeaderMap) {
+    async fn send(
+        &mut self,
+        method: &str,
+        path: &str,
+        content_type: &str,
+        body: String,
+    ) -> (u16, String, reqwest::header::HeaderMap) {
         let cookies: Vec<String> = self.cookies.iter().map(|(k, v)| format!("{k}={v}")).collect();
         let response = self
             .http
@@ -83,7 +104,14 @@ impl Browser {
             .unwrap();
         let (status, headers) = (response.status().as_u16(), response.headers().clone());
         for cookie in headers.get_all("set-cookie") {
-            let (name, value) = cookie.to_str().unwrap().split(';').next().unwrap().split_once('=').unwrap();
+            let (name, value) = cookie
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .split_once('=')
+                .unwrap();
             self.cookies.insert(name.into(), value.into());
         }
         (status, response.text().await.unwrap(), headers)
@@ -106,7 +134,9 @@ impl Browser {
         let body = form_urlencoded::Serializer::new(String::new())
             .extend_pairs([("csrf", token), ("email", EMAIL), ("password", password)])
             .finish();
-        self.send("POST", "/login", "application/x-www-form-urlencoded", body).await.0
+        self.send("POST", "/login", "application/x-www-form-urlencoded", body)
+            .await
+            .0
     }
 }
 
@@ -150,10 +180,25 @@ async fn end_to_end() {
     step("login, CSRF required for writes");
 
     // --- agent report and history ---
-    let (status, created) = admin.api("POST", "/api/servers", json!({"name": "test-box", "country_code": "de", "note": "<b>x</b>"})).await;
+    let (status, created) = admin
+        .api(
+            "POST",
+            "/api/servers",
+            json!({"name": "test-box", "country_code": "de", "note": "<b>x</b>"}),
+        )
+        .await;
     assert_eq!(status, 201);
-    let (id, token) = (created["id"].as_str().unwrap().to_owned(), created["token"].as_str().unwrap().to_owned());
-    let report = |token: &str| suar(&data, &["agent", &format!("--url={url}"), &format!("--token={token}"), "--once"], "");
+    let (id, token) = (
+        created["id"].as_str().unwrap().to_owned(),
+        created["token"].as_str().unwrap().to_owned(),
+    );
+    let report = |token: &str| {
+        suar(
+            &data,
+            &["agent", &format!("--url={url}"), &format!("--token={token}"), "--once"],
+            "",
+        )
+    };
     assert_eq!(report("bad-token").0, 1);
     let (code, out) = report(&token);
     assert_eq!(code, 0, "{out}");
@@ -161,7 +206,9 @@ async fn end_to_end() {
     let s = &list["servers"][0];
     assert_eq!((&s["online"], &s["country_code"]), (&json!(true), &json!("DE")));
     assert!(s["live"]["cpu"].is_number() && !s["host"]["hostname"].as_str().unwrap().is_empty());
-    let (_, history) = admin.api("GET", &format!("/api/servers/{id}/history?range=1h"), json!(null)).await;
+    let (_, history) = admin
+        .api("GET", &format!("/api/servers/{id}/history?range=1h"), json!(null))
+        .await;
     assert!(!history["points"].as_array().unwrap().is_empty());
     step("agent report, live metrics and history");
 
@@ -177,9 +224,33 @@ async fn end_to_end() {
 
     // --- monitors, run by the worker inside serve ---
     let port = url.rsplit(':').next().unwrap().to_owned();
-    assert_eq!(admin.api("POST", "/api/monitors", json!({"name": "bad", "type": "http", "target": "ftp://nope"})).await.0, 400);
-    for (name, kind, target) in [("app", "http", format!("{url}/login")), ("port", "tcp", format!("127.0.0.1:{port}")), ("closed port", "tcp", "127.0.0.1:1".into())] {
-        assert_eq!(admin.api("POST", "/api/monitors", json!({"name": name, "type": kind, "target": target, "interval": 10, "public": true})).await.0, 201);
+    assert_eq!(
+        admin
+            .api(
+                "POST",
+                "/api/monitors",
+                json!({"name": "bad", "type": "http", "target": "ftp://nope"})
+            )
+            .await
+            .0,
+        400
+    );
+    for (name, kind, target) in [
+        ("app", "http", format!("{url}/login")),
+        ("port", "tcp", format!("127.0.0.1:{port}")),
+        ("closed port", "tcp", "127.0.0.1:1".into()),
+    ] {
+        assert_eq!(
+            admin
+                .api(
+                    "POST",
+                    "/api/monitors",
+                    json!({"name": name, "type": kind, "target": target, "interval": 10, "public": true})
+                )
+                .await
+                .0,
+            201
+        );
     }
     let until = Instant::now() + Duration::from_secs(40);
     let monitors = loop {
@@ -191,7 +262,10 @@ async fn end_to_end() {
         assert!(Instant::now() < until, "worker did not run the monitors");
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    let up: Vec<(&str, bool)> = monitors.iter().map(|m| (m["name"].as_str().unwrap(), m["last_ok"].as_bool().unwrap())).collect();
+    let up: Vec<(&str, bool)> = monitors
+        .iter()
+        .map(|m| (m["name"].as_str().unwrap(), m["last_ok"].as_bool().unwrap()))
+        .collect();
     assert_eq!(up, [("app", true), ("closed port", false), ("port", true)]);
     assert_eq!(monitors[0]["uptime24"], 100);
     step("worker runs every monitor; reachable up, closed port down");
@@ -201,11 +275,20 @@ async fn end_to_end() {
     let seen = hooks.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let hook = format!("http://{}/hook", listener.local_addr().unwrap());
-    let router = Router::new().route("/hook", post(move |body: String| async move { seen.lock().unwrap().push(body) }));
+    let router = Router::new().route(
+        "/hook",
+        post(move |body: String| async move { seen.lock().unwrap().push(body) }),
+    );
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let got = |needle: &str| hooks.lock().unwrap().iter().any(|h| h.contains(needle));
 
-    let (status, settings) = admin.api("PATCH", "/api/settings", json!({"notify": {"type": "webhook", "url": hook}, "alerts": {"offline_after": 15, "monitor_fails": 1}})).await;
+    let (status, settings) = admin
+        .api(
+            "PATCH",
+            "/api/settings",
+            json!({"notify": {"type": "webhook", "url": hook}, "alerts": {"offline_after": 15, "monitor_fails": 1}}),
+        )
+        .await;
     assert_eq!((status, &settings["notify"]["url"]), (200, &json!("********")));
     assert_eq!(admin.api("POST", "/api/settings/test", json!({})).await.0, 200);
     wait_for("test notification delivered", 5, || got("Suar test")).await;
@@ -214,19 +297,47 @@ async fn end_to_end() {
     assert_eq!(report(&token).0, 0);
     wait_for("recovery sent", 30, || got("[OK] test-box")).await;
     let (_, alerts) = admin.api("GET", "/api/alerts", json!(null)).await;
-    let resolved: Vec<bool> = alerts["alerts"].as_array().unwrap().iter().map(|a| a["resolved"].as_bool().unwrap()).collect();
+    let resolved: Vec<bool> = alerts["alerts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["resolved"].as_bool().unwrap())
+        .collect();
     assert!(resolved.contains(&true) && resolved.contains(&false), "{alerts}");
     step("alert history has resolved and open alerts");
 
     // --- public status page ---
     assert_eq!(anon.get("/api/public").await.0, 404);
-    admin.api("PATCH", "/api/settings", json!({"public_status": true, "site_title": "E2E Status"})).await;
-    assert_eq!(anon.api("GET", "/api/public", json!(null)).await.1["servers"], json!([]));
-    assert_eq!(admin.api("PATCH", &format!("/api/servers/{id}"), json!({"public": true})).await.0, 200);
+    admin
+        .api(
+            "PATCH",
+            "/api/settings",
+            json!({"public_status": true, "site_title": "E2E Status"}),
+        )
+        .await;
+    assert_eq!(
+        anon.api("GET", "/api/public", json!(null)).await.1["servers"],
+        json!([])
+    );
+    assert_eq!(
+        admin
+            .api("PATCH", &format!("/api/servers/{id}"), json!({"public": true}))
+            .await
+            .0,
+        200
+    );
     let (status, body) = anon.get("/api/public").await;
     assert_eq!(status, 200);
     assert!(body.contains("E2E Status") && body.contains("test-box") && body.contains("closed port"));
-    for leak in ["hostname", "token", "kernel", "cpu_model", "note", "127.0.0.1", "<b>x</b>"] {
+    for leak in [
+        "hostname",
+        "token",
+        "kernel",
+        "cpu_model",
+        "note",
+        "127.0.0.1",
+        "<b>x</b>",
+    ] {
         assert!(!body.contains(leak), "{leak} leaked: {body}");
     }
     assert_eq!(anon.get("/status").await.0, 200);
@@ -239,28 +350,69 @@ async fn end_to_end() {
     std::fs::write(&file, &script).unwrap();
     let dir = work.path().join("agent");
     let install = |args: &[&str]| {
-        let out = Command::new("bash").arg(&file).args(args).args(["--no-service", "--no-deps", "--insecure", "--dir"]).arg(&dir).env_remove("SUAR_AGENT_TOKEN").output().unwrap();
-        (out.status.code().unwrap(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+        let out = Command::new("bash")
+            .arg(&file)
+            .args(args)
+            .args(["--no-service", "--no-deps", "--insecure", "--dir"])
+            .arg(&dir)
+            .env_remove("SUAR_AGENT_TOKEN")
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        )
     };
     let (code, out) = install(&["--token", "spk_wrong"]);
-    assert!(code == 1 && out.contains("test report failed") && !dir.join("agent.env").exists(), "{out}");
-    let (_, created) = admin.api("POST", "/api/servers", json!({"name": "installer-box"})).await;
+    assert!(
+        code == 1 && out.contains("test report failed") && !dir.join("agent.env").exists(),
+        "{out}"
+    );
+    let (_, created) = admin
+        .api("POST", "/api/servers", json!({"name": "installer-box"}))
+        .await;
     let (code, out) = install(&["--token", created["token"].as_str().unwrap()]);
     assert_eq!(code, 0, "{out}");
-    let mut files: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
     files.sort();
     assert_eq!(files, ["agent.env", "suar"]);
     let (_, list) = admin.api("GET", "/api/servers", json!(null)).await;
-    assert!(list["servers"].as_array().unwrap().iter().any(|s| s["name"] == "installer-box" && s["online"] == true));
+    assert!(
+        list["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "installer-box" && s["online"] == true)
+    );
     assert_eq!(install(&["--update"]).0, 0);
     assert_eq!(install(&["--uninstall"]).0, 0);
     assert!(!dir.exists());
     step("installer: bad token refused, install, report, update, uninstall");
 
     // --- delete and shut down ---
-    assert_eq!(admin.api("DELETE", &format!("/api/servers/{id}"), json!(null)).await.0, 200);
-    assert_eq!(admin.api("GET", &format!("/api/servers/{id}/history"), json!(null)).await.1["points"], json!([]));
-    rustix::process::kill_process(rustix::process::Pid::from_child(&server.0), rustix::process::Signal::TERM).unwrap();
+    assert_eq!(
+        admin.api("DELETE", &format!("/api/servers/{id}"), json!(null)).await.0,
+        200
+    );
+    assert_eq!(
+        admin
+            .api("GET", &format!("/api/servers/{id}/history"), json!(null))
+            .await
+            .1["points"],
+        json!([])
+    );
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(&server.0),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
     assert!(server.0.wait().unwrap().success(), "clean exit on SIGTERM");
     step("server deleted with its history; SIGTERM exits cleanly");
 }

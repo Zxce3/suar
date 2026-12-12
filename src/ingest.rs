@@ -4,8 +4,25 @@ use crate::loose::{clip, num, numeric, text};
 use serde_json::{Map, Value};
 
 pub const METRIC_KEYS: [&str; 19] = [
-    "cpu", "mem", "mem_used", "mem_total", "swap", "swap_used", "swap_total", "disk", "disk_used", "disk_total",
-    "load1", "load5", "load15", "rx_speed", "tx_speed", "rx_total", "tx_total", "uptime", "procs",
+    "cpu",
+    "mem",
+    "mem_used",
+    "mem_total",
+    "swap",
+    "swap_used",
+    "swap_total",
+    "disk",
+    "disk_used",
+    "disk_total",
+    "load1",
+    "load5",
+    "load15",
+    "rx_speed",
+    "tx_speed",
+    "rx_total",
+    "tx_total",
+    "uptime",
+    "procs",
 ];
 
 /// Every metric as a finite number, percentages clamped to 0..100.
@@ -28,7 +45,14 @@ pub fn host(input: &Value) -> Option<Map<String, Value>> {
         return None;
     }
     let mut out = Map::new();
-    for (key, max) in [("hostname", 120), ("platform", 120), ("kernel", 120), ("arch", 20), ("cpu_model", 120), ("agent", 40)] {
+    for (key, max) in [
+        ("hostname", 120),
+        ("platform", 120),
+        ("kernel", 120),
+        ("arch", 20),
+        ("cpu_model", 120),
+        ("agent", 40),
+    ] {
         let value = input.get(key).map(text).unwrap_or_default();
         out.insert(key.to_owned(), Value::from(clip(&value, max)));
     }

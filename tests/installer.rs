@@ -11,12 +11,23 @@ fn run(script: &str, args: &[&str], dir: &Path, env: &[(&str, &str)]) -> (i32, S
     let file = dir.join("install.sh");
     std::fs::write(&file, script).unwrap();
     let mut command = Command::new("bash");
-    command.arg(&file).args(args).env_remove("SUAR_AGENT_TOKEN").envs(env.iter().copied());
+    command
+        .arg(&file)
+        .args(args)
+        .env_remove("SUAR_AGENT_TOKEN")
+        .envs(env.iter().copied());
     if !args.contains(&"--dir") {
         command.arg("--dir").arg(dir.join("agent"));
     }
     let out = command.output().unwrap();
-    (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    (
+        out.status.code().unwrap_or(-1),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
 }
 
 #[test]
@@ -28,13 +39,19 @@ fn https_is_required_unless_insecure() {
     let with = |extra: &[&'static str]| [&base[..], extra].concat();
 
     let (code, out) = go(&with(&["--url", "http://127.0.0.1:1"]));
-    assert!(code != 0 && out.contains("https") && out.contains("--insecure"), "{out}");
+    assert!(
+        code != 0 && out.contains("https") && out.contains("--insecure"),
+        "{out}"
+    );
     assert!(!out.contains("Downloading"));
     let (_, out) = go(&with(&["--url", "http://127.0.0.1:1", "--insecure"]));
     assert!(out.contains("Downloading the agent from http://127.0.0.1:1"), "{out}");
     assert!(out.contains("warning") && out.contains("plain http"));
     let (code, out) = go(&with(&["--url", "https://127.0.0.1:1"]));
-    assert!(code != 0 && out.contains("Downloading the agent from https://127.0.0.1:1"), "{out}");
+    assert!(
+        code != 0 && out.contains("Downloading the agent from https://127.0.0.1:1"),
+        "{out}"
+    );
     assert!(!out.contains("plain http"));
     let baked = suar::installer::script("http://dash.example", "v1.0.0");
     let (code, out) = run(&baked, &base, tmp.path(), &[]);
@@ -53,7 +70,10 @@ fn arguments_are_checked() {
         (vec!["--token", "a b", "--no-service"], "the token looks invalid"),
         (vec!["--token", "t", "--interval", "0"], "--interval must be at least 1"),
         (vec!["--token", "t", "--interval", "x"], "--interval must be a number"),
-        (vec!["--token", "t", "--dir", "relative"], "--dir must be an absolute path"),
+        (
+            vec!["--token", "t", "--dir", "relative"],
+            "--dir must be an absolute path",
+        ),
         (vec!["--bogus"], "unknown option"),
     ] {
         let (code, out) = run(&script, &args, tmp.path(), &[]);
@@ -77,7 +97,12 @@ fn uninstall_leaves_other_files_alone() {
     std::fs::write(dir.join("suar"), "x").unwrap();
     std::fs::write(dir.join("agent.env"), "x").unwrap();
     let script = suar::installer::script("", "dev");
-    let (code, out) = run(&script, &["--uninstall", "--no-service", "--dir", dir.to_str().unwrap()], tmp.path(), &[]);
+    let (code, out) = run(
+        &script,
+        &["--uninstall", "--no-service", "--dir", dir.to_str().unwrap()],
+        tmp.path(),
+        &[],
+    );
     assert_eq!(code, 0, "{out}");
     assert!(dir.join("keep").exists() && !dir.join("suar").exists() && !dir.join("agent.env").exists());
 }
@@ -88,23 +113,45 @@ async fn installer_is_served_with_the_dashboard_url() {
     let mut c = Client::default();
     let fetch = |host: &'static str, proto: &'static str| {
         let app = &app;
-        async move { app.send(&mut Client::default(), "GET", "/install/agent.sh", &[("host", host), ("x-forwarded-proto", proto)], "").await }
+        async move {
+            app.send(
+                &mut Client::default(),
+                "GET",
+                "/install/agent.sh",
+                &[("host", host), ("x-forwarded-proto", proto)],
+                "",
+            )
+            .await
+        }
     };
     let r = fetch("dash.example:8443", "https").await;
     assert_eq!(r.header("content-type"), "text/plain; charset=utf-8");
     assert!(r.body.contains("\nURL=\"https://dash.example:8443\"\n"));
     assert!(r.body.contains(&format!("\nVERSION=\"{}\"\n", suar::VERSION)));
     assert!(!r.body.contains("__URL__") && !r.body.contains("__VERSION__"));
-    assert!(fetch("[::1]:8000", "").await.body.contains("\nURL=\"http://[::1]:8000\"\n"));
+    assert!(
+        fetch("[::1]:8000", "")
+            .await
+            .body
+            .contains("\nURL=\"http://[::1]:8000\"\n")
+    );
     for hostile in ["a\"$(id)\"", "a;b", "a b", "`id`"] {
         assert!(fetch(hostile, "").await.body.contains("\nURL=\"\"\n"), "{hostile}");
     }
     let r = app.get(&mut c, "/download/agent?arch=sparc").await;
     assert_eq!(r.status, 404);
-    let r = app.get(&mut c, &format!("/download/agent?arch={}", suar::installer::host_arch())).await;
+    let r = app
+        .get(
+            &mut c,
+            &format!("/download/agent?arch={}", suar::installer::host_arch()),
+        )
+        .await;
     assert_eq!(r.status, 200);
     assert_eq!(r.header("content-type"), "application/octet-stream");
-    assert_eq!(r.header("content-length").parse::<u64>().unwrap(), std::fs::metadata(std::env::current_exe().unwrap()).unwrap().len());
+    assert_eq!(
+        r.header("content-length").parse::<u64>().unwrap(),
+        std::fs::metadata(std::env::current_exe().unwrap()).unwrap().len()
+    );
 }
 
 /// A dashboard of another architecture: its binary does not fit, so the release is used.
@@ -118,7 +165,10 @@ async fn foreign_dashboard(checksum_ok: bool) -> String {
     let sum = format!("{digest}  suar-{arch}\n");
     let router = Router::new()
         .route(&format!("/rel/v9.9.9/suar-{arch}"), get(move || async move { binary }))
-        .route(&format!("/rel/v9.9.9/suar-{arch}.sha256"), get(move || async move { sum }))
+        .route(
+            &format!("/rel/v9.9.9/suar-{arch}.sha256"),
+            get(move || async move { sum }),
+        )
         .route("/api/agent/report", post(|| async { r#"{"ok":true}"# }))
         .fallback(|| async { axum::http::StatusCode::NOT_FOUND });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -134,25 +184,48 @@ async fn other_architectures_come_from_the_release() {
         let tmp = tempfile::tempdir().unwrap();
         let release = format!("{url}/rel");
         let script = suar::installer::script(&url, "v9.9.9");
-        let (code, out) = run(&script, &["--token", "spk_x", "--no-service", "--no-deps", "--insecure"], tmp.path(), &[("SUAR_RELEASE_URL", &release)]);
+        let (code, out) = run(
+            &script,
+            &["--token", "spk_x", "--no-service", "--no-deps", "--insecure"],
+            tmp.path(),
+            &[("SUAR_RELEASE_URL", &release)],
+        );
         let agent = tmp.path().join("agent");
         if checksum_ok {
             assert_eq!(code, 0, "{out}");
             assert!(out.contains("Reported OK"));
             let env = std::fs::read_to_string(agent.join("agent.env")).unwrap();
-            assert_eq!(env, format!("SUAR_URL={url}\nSUAR_AGENT_TOKEN=spk_x\nSUAR_INTERVAL=5\n"));
+            assert_eq!(
+                env,
+                format!("SUAR_URL={url}\nSUAR_AGENT_TOKEN=spk_x\nSUAR_INTERVAL=5\n")
+            );
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(agent.join("agent.env")).unwrap().permissions().mode() & 0o777, 0o600);
-            assert_eq!(std::fs::metadata(agent.join("suar")).unwrap().permissions().mode() & 0o777, 0o755);
+            assert_eq!(
+                std::fs::metadata(agent.join("agent.env")).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(agent.join("suar")).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
         } else {
             assert!(code != 0 && out.contains("checksum"), "{out}");
             assert!(!agent.join("suar").exists() && !agent.join("agent.env").exists());
-            assert_eq!(std::fs::read_dir(&agent).unwrap().count(), 0, "no partial download left");
+            assert_eq!(
+                std::fs::read_dir(&agent).unwrap().count(),
+                0,
+                "no partial download left"
+            );
         }
     }
     let url = foreign_dashboard(true).await;
     let tmp = tempfile::tempdir().unwrap();
     let script = suar::installer::script(&url, "0a1b2c-dirty");
-    let (code, out) = run(&script, &["--token", "spk_x", "--no-service", "--no-deps", "--insecure"], tmp.path(), &[]);
+    let (code, out) = run(
+        &script,
+        &["--token", "spk_x", "--no-service", "--no-deps", "--insecure"],
+        tmp.path(),
+        &[],
+    );
     assert!(code != 0 && out.contains("not a release"), "{out}");
 }

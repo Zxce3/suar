@@ -20,7 +20,10 @@ pub(super) fn installer(ctx: &Ctx) -> Response {
 /// The agent is this very binary, so it only fits machines of the same architecture.
 pub(super) async fn agent(ctx: &Ctx) -> Result<Response, Error> {
     if ctx.param("arch").is_some_and(|arch| arch != installer::host_arch()) {
-        return Ok(json(StatusCode::NOT_FOUND, serde_json::json!({"error": "No agent for this architecture"})));
+        return Ok(json(
+            StatusCode::NOT_FOUND,
+            serde_json::json!({"error": "No agent for this architecture"}),
+        ));
     }
     // The running binary, even if the file on disk has since been replaced.
     let file = tokio::fs::File::open("/proc/self/exe").await?;

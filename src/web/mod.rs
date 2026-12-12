@@ -134,7 +134,11 @@ pub(crate) fn redirect(location: &'static str) -> Response {
     (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
 }
 
-async fn handle(State(state): State<Arc<AppState>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request) -> Response {
+async fn handle(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
     let (parts, body) = request.into_parts();
     let nonce = crate::session::hex(&random::<16>());
     let mut ctx = Ctx {
@@ -152,7 +156,10 @@ async fn handle(State(state): State<Arc<AppState>>, ConnectInfo(peer): ConnectIn
         Ok(response) => response,
         Err(e) => {
             eprintln!("request failed: {} {}: {e}", ctx.method, ctx.path);
-            json(StatusCode::INTERNAL_SERVER_ERROR, serde_json::json!({"error": "Internal Server Error"}))
+            json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                serde_json::json!({"error": "Internal Server Error"}),
+            )
         }
     };
     let headers = response.headers_mut();
@@ -179,7 +186,10 @@ async fn dispatch(ctx: &mut Ctx, body: Body) -> Result<Response, Error> {
     let installed = auth::admin_exists(&ctx.state.db).await?;
     if ctx.path.starts_with("/api/") {
         if !installed {
-            return Ok(json(StatusCode::SERVICE_UNAVAILABLE, serde_json::json!({"error": "Not installed. Run: suar install"})));
+            return Ok(json(
+                StatusCode::SERVICE_UNAVAILABLE,
+                serde_json::json!({"error": "Not installed. Run: suar install"}),
+            ));
         }
         return api::handle(ctx, body).await;
     }
@@ -194,6 +204,9 @@ async fn dispatch(ctx: &mut Ctx, body: Body) -> Result<Response, Error> {
             let body = read_body(body).await;
             pages::post(ctx, &body).await
         }
-        _ => Ok(json(StatusCode::METHOD_NOT_ALLOWED, serde_json::json!({"error": "Method not allowed"}))),
+        _ => Ok(json(
+            StatusCode::METHOD_NOT_ALLOWED,
+            serde_json::json!({"error": "Method not allowed"}),
+        )),
     }
 }

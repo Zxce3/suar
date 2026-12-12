@@ -25,14 +25,13 @@ pub async fn retry_after(db: &Db, cfg: &Config, ip: IpAddr, email: &str, now: i6
     let mut wait = 0;
     for (key, limit) in keys(cfg, ip, email) {
         // The failure that put the key over its limit; it is free again once that leaves the window.
-        let blocking: Option<(i64,)> = sqlx::query_as(
-            "SELECT ts FROM login_failures WHERE key = ? AND ts > ? ORDER BY ts DESC LIMIT 1 OFFSET ?",
-        )
-        .bind(key)
-        .bind(now - cfg.login_window)
-        .bind(limit - 1)
-        .fetch_optional(db)
-        .await?;
+        let blocking: Option<(i64,)> =
+            sqlx::query_as("SELECT ts FROM login_failures WHERE key = ? AND ts > ? ORDER BY ts DESC LIMIT 1 OFFSET ?")
+                .bind(key)
+                .bind(now - cfg.login_window)
+                .bind(limit - 1)
+                .fetch_optional(db)
+                .await?;
         if let Some((ts,)) = blocking {
             wait = wait.max(ts + cfg.login_window - now);
         }

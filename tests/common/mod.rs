@@ -61,7 +61,11 @@ impl TestApp {
         config.data_dir = dir.path().to_owned();
         let db = suar::db::open(dir.path()).await.unwrap();
         let state = AppState::new(db, config).await.unwrap();
-        TestApp { router: web::app(state.clone()), state, _dir: dir }
+        TestApp {
+            router: web::app(state.clone()),
+            state,
+            _dir: dir,
+        }
     }
 
     pub async fn send(
@@ -95,7 +99,11 @@ impl TestApp {
             }
         }
         let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
-        Reply { status: parts.status, headers: parts.headers, body: String::from_utf8_lossy(&body).into_owned() }
+        Reply {
+            status: parts.status,
+            headers: parts.headers,
+            body: String::from_utf8_lossy(&body).into_owned(),
+        }
     }
 
     pub async fn get(&self, client: &mut Client, uri: &str) -> Reply {
@@ -103,13 +111,24 @@ impl TestApp {
     }
 
     pub async fn form(&self, client: &mut Client, uri: &str, fields: &[(&str, &str)]) -> Reply {
-        let body = form_urlencoded::Serializer::new(String::new()).extend_pairs(fields).finish();
-        self.send(client, "POST", uri, &[("content-type", "application/x-www-form-urlencoded")], body).await
+        let body = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(fields)
+            .finish();
+        self.send(
+            client,
+            "POST",
+            uri,
+            &[("content-type", "application/x-www-form-urlencoded")],
+            body,
+        )
+        .await
     }
 
     pub async fn login_token(&self, client: &mut Client) -> String {
         let page = self.get(client, "/login").await;
-        between(&page.body, "name=\"csrf\" value=\"", "\"").unwrap_or("").to_owned()
+        between(&page.body, "name=\"csrf\" value=\"", "\"")
+            .unwrap_or("")
+            .to_owned()
     }
 
     pub async fn login(&self, client: &mut Client, password: &str, extra: &[(&str, &str)]) -> Reply {
@@ -123,17 +142,14 @@ impl TestApp {
     pub async fn admin(&self) -> Client {
         let mut client = Client::default();
         assert_eq!(self.login(&mut client, PASSWORD, &[]).await.status, 302);
-        client.csrf = self.get(&mut client, "/api/session").await.json()["csrf"].as_str().unwrap().to_owned();
+        client.csrf = self.get(&mut client, "/api/session").await.json()["csrf"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         client
     }
 
-    pub async fn api(
-        &self,
-        client: &mut Client,
-        method: &str,
-        uri: &str,
-        body: serde_json::Value,
-    ) -> Reply {
+    pub async fn api(&self, client: &mut Client, method: &str, uri: &str, body: serde_json::Value) -> Reply {
         let csrf = client.csrf.clone();
         let headers = [("x-csrf-token", csrf.as_str()), ("content-type", "application/json")];
         self.send(client, method, uri, &headers, body.to_string()).await

@@ -131,7 +131,12 @@ struct Sample {
 impl Sample {
     fn take() -> Self {
         let (rx, tx) = net_totals(&read("/proc/net/dev"));
-        Sample { cpu: cpu_times(&read("/proc/stat")), rx, tx, at: Instant::now() }
+        Sample {
+            cpu: cpu_times(&read("/proc/stat")),
+            rx,
+            tx,
+            at: Instant::now(),
+        }
     }
 }
 
@@ -154,7 +159,9 @@ impl Sampler {
         };
         let now = Sample::take();
         let elapsed = now.at.duration_since(previous.at).as_secs_f64().max(0.001);
-        let speed = |new: i64, old: i64| if new >= old { (new - old) as f64 / elapsed } else { 0.0 };
+        let speed = |new: i64, old: i64| {
+            if new >= old { (new - old) as f64 / elapsed } else { 0.0 }
+        };
 
         let mem = meminfo(&read("/proc/meminfo"));
         let get = |key: &str| mem.get(key).copied().unwrap_or(0);
@@ -163,7 +170,9 @@ impl Sampler {
         let swap_total = get("SwapTotal");
         let swap_used = (swap_total - get("SwapFree")).max(0);
         let (disk_total, disk_used) = disk();
-        let percent = |used: f64, total: f64| if total > 0.0 { round2(100.0 * used / total) } else { 0.0 };
+        let percent = |used: f64, total: f64| {
+            if total > 0.0 { round2(100.0 * used / total) } else { 0.0 }
+        };
         let load: Vec<f64> = read("/proc/loadavg")
             .split_whitespace()
             .take(3)
@@ -197,7 +206,10 @@ pub fn host() -> Value {
     let text = |s: &std::ffi::CStr| s.to_string_lossy().into_owned();
     let cpuinfo = read("/proc/cpuinfo");
     let mem = meminfo(&read("/proc/meminfo"));
-    let boot = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) - uptime();
+    let boot = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+        - uptime();
     json!({
         "hostname": text(uname.nodename()),
         "platform": pretty_name(&read("/etc/os-release")).unwrap_or_else(|| text(uname.sysname())),

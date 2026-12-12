@@ -26,7 +26,10 @@ pub fn sha256_hex(data: &str) -> String {
 /// Returns the cookie value of a new session.
 pub async fn create(db: &Db, now: i64, lifetime: i64) -> Result<String, sqlx::Error> {
     let id = hex(&random::<32>());
-    sqlx::query("DELETE FROM sessions WHERE expires <= ?").bind(now).execute(db).await?;
+    sqlx::query("DELETE FROM sessions WHERE expires <= ?")
+        .bind(now)
+        .execute(db)
+        .await?;
     sqlx::query("INSERT INTO sessions (id_hash, csrf, expires) VALUES (?, ?, ?)")
         .bind(sha256_hex(&id))
         .bind(hex(&random::<32>()))
@@ -47,7 +50,10 @@ pub async fn find(db: &Db, id: &str, now: i64) -> Result<Option<Session>, sqlx::
 }
 
 pub async fn destroy(db: &Db, id_hash: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM sessions WHERE id_hash = ?").bind(id_hash).execute(db).await?;
+    sqlx::query("DELETE FROM sessions WHERE id_hash = ?")
+        .bind(id_hash)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

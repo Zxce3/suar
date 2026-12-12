@@ -46,7 +46,13 @@ pub async fn send(db: &Db, client: &reqwest::Client, title: &str, text: &str) ->
     let Some((url, body)) = request(&channel, title, text) else {
         return false;
     };
-    match client.post(url).header("content-type", "application/json").body(body.to_string()).send().await {
+    match client
+        .post(url)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+    {
         Ok(response) if response.status().is_success() => true,
         Ok(response) => {
             eprintln!("notification refused: HTTP {}", response.status());

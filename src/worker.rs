@@ -27,7 +27,10 @@ pub struct CheckResult {
 }
 
 fn failed(error: impl Into<String>) -> CheckResult {
-    CheckResult { error: error.into(), ..CheckResult::default() }
+    CheckResult {
+        error: error.into(),
+        ..CheckResult::default()
+    }
 }
 
 fn millis(since: Instant) -> f64 {
@@ -59,7 +62,12 @@ async fn check_http(target: &str, timeout: Duration, expect: i64) -> CheckResult
     let started = Instant::now();
     let mut response = match client.get(target).send().await {
         Ok(response) => response,
-        Err(e) => return CheckResult { latency: millis(started), ..failed(describe(&e)) },
+        Err(e) => {
+            return CheckResult {
+                latency: millis(started),
+                ..failed(describe(&e))
+            };
+        }
     };
     let status = response.status().as_u16();
     // Read the body like curl does, without keeping it.
@@ -67,15 +75,29 @@ async fn check_http(target: &str, timeout: Duration, expect: i64) -> CheckResult
         match response.chunk().await {
             Ok(Some(_)) => {}
             Ok(None) => break,
-            Err(e) => return CheckResult { status, latency: millis(started), ..failed(describe(&e)) },
+            Err(e) => {
+                return CheckResult {
+                    status,
+                    latency: millis(started),
+                    ..failed(describe(&e))
+                };
+            }
         }
     }
-    let ok = if expect > 0 { i64::from(status) == expect } else { (200..400).contains(&status) };
+    let ok = if expect > 0 {
+        i64::from(status) == expect
+    } else {
+        (200..400).contains(&status)
+    };
     CheckResult {
         ok,
         status,
         latency: millis(started),
-        error: if ok { String::new() } else { format!("Unexpected status {status}") },
+        error: if ok {
+            String::new()
+        } else {
+            format!("Unexpected status {status}")
+        },
     }
 }
 
@@ -87,17 +109,33 @@ async fn check_tcp(target: &str, timeout: Duration) -> CheckResult {
     let outcome = tokio::time::timeout(timeout, TcpStream::connect((host, port))).await;
     let latency = millis(started);
     match outcome {
-        Ok(Ok(_)) => CheckResult { ok: true, latency, ..CheckResult::default() },
-        Ok(Err(e)) => CheckResult { latency, ..failed(e.to_string()) },
-        Err(_) => CheckResult { latency, ..failed("Connection timed out") },
+        Ok(Ok(_)) => CheckResult {
+            ok: true,
+            latency,
+            ..CheckResult::default()
+        },
+        Ok(Err(e)) => CheckResult {
+            latency,
+            ..failed(e.to_string())
+        },
+        Err(_) => CheckResult {
+            latency,
+            ..failed("Connection timed out")
+        },
     }
 }
 
 /// The round trip time in a `ping` reply line.
 fn ping_time(output: &str) -> Option<f64> {
     let at = output.find("time=").or_else(|| output.find("time<"))? + 5;
-    let number: String = output[at..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-    output[at + number.len()..].trim_start().starts_with("ms").then(|| number.parse().ok())?
+    let number: String = output[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    output[at + number.len()..]
+        .trim_start()
+        .starts_with("ms")
+        .then(|| number.parse().ok())?
 }
 
 async fn check_ping(target: &str, timeout: Duration) -> CheckResult {
@@ -112,9 +150,11 @@ async fn check_ping(target: &str, timeout: Duration) -> CheckResult {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => failed("ping is not installed"),
         Err(e) => failed(e.to_string()),
         Ok(output) => match ping_time(&String::from_utf8_lossy(&output.stdout)) {
-            Some(ms) if output.status.success() => {
-                CheckResult { ok: true, latency: round2(ms), ..CheckResult::default() }
-            }
+            Some(ms) if output.status.success() => CheckResult {
+                ok: true,
+                latency: round2(ms),
+                ..CheckResult::default()
+            },
             _ => failed("No reply"),
         },
     }
@@ -218,11 +258,20 @@ impl Alerts<'_> {
         Ok(())
     }
 
-    async fn resolve(&mut self, kind: &str, reference: &str, subject: &str, message: String) -> Result<(), sqlx::Error> {
+    async fn resolve(
+        &mut self,
+        kind: &str,
+        reference: &str,
+        subject: &str,
+        message: String,
+    ) -> Result<(), sqlx::Error> {
         let Some(id) = self.open.remove(&(kind.to_owned(), reference.to_owned())) else {
             return Ok(());
         };
-        sqlx::query("UPDATE alert_events SET resolved = 1 WHERE id = ?").bind(id).execute(self.db).await?;
+        sqlx::query("UPDATE alert_events SET resolved = 1 WHERE id = ?")
+            .bind(id)
+            .execute(self.db)
+            .await?;
         crate::notify::send(self.db, self.http, &format!("[OK] {subject}"), &message).await;
         Ok(())
     }
@@ -238,8 +287,13 @@ pub async fn evaluate_alerts(
     let config = store::alert_settings(db).await?;
     let setting = |key: &str| config.get(key).and_then(numeric).unwrap_or(0.0);
     let open: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT kind, ref, id FROM alert_events WHERE resolved = 0").fetch_all(db).await?;
-    let open = open.into_iter().map(|(kind, reference, id)| ((kind, reference), id)).collect();
+        sqlx::query_as("SELECT kind, ref, id FROM alert_events WHERE resolved = 0")
+            .fetch_all(db)
+            .await?;
+    let open = open
+        .into_iter()
+        .map(|(kind, reference, id)| ((kind, reference), id))
+        .collect();
     let mut alerts = Alerts { db, http, open, now };
 
     for server in store::servers(db).await? {
@@ -252,7 +306,9 @@ pub async fn evaluate_alerts(
             alerts.raise("offline", id, name, message).await?;
             continue;
         }
-        alerts.resolve("offline", id, name, format!("{name} is reporting again")).await?;
+        alerts
+            .resolve("offline", id, name, format!("{name} is reporting again"))
+            .await?;
 
         let live = store::object(server.live.as_deref());
         for (key, label) in [("cpu", "CPU"), ("mem", "Memory"), ("disk", "Disk")] {
@@ -280,7 +336,9 @@ pub async fn evaluate_alerts(
             let message = format!("Monitor {} ({}) is down", m.name, m.target);
             alerts.raise("monitor", &m.id, &m.name, message).await?;
         } else if m.last_run > 0 && m.fail_streak == 0 {
-            alerts.resolve("monitor", &m.id, &m.name, format!("Monitor {} is up again", m.name)).await?;
+            alerts
+                .resolve("monitor", &m.id, &m.name, format!("Monitor {} is up again", m.name))
+                .await?;
         }
     }
     Ok(())
@@ -297,7 +355,12 @@ pub async fn prune(db: &Db, retention_days: i64, batch: i64, budget: Duration) -
         "DELETE FROM alert_events WHERE rowid IN (SELECT rowid FROM alert_events WHERE ts < ? AND resolved = 1 LIMIT ?)",
     ] {
         loop {
-            let deleted = sqlx::query(sql).bind(cutoff).bind(batch).execute(db).await?.rows_affected();
+            let deleted = sqlx::query(sql)
+                .bind(cutoff)
+                .bind(batch)
+                .execute(db)
+                .await?
+                .rows_affected();
             if deleted < batch as u64 {
                 break;
             }

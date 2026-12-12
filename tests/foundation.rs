@@ -12,7 +12,10 @@ fn defaults() {
     let c = config(&[]);
     assert_eq!(c.data_dir, std::path::PathBuf::from("suar-data"));
     assert_eq!(c.listen, "127.0.0.1:8000");
-    assert_eq!((c.retention_days, c.status_cache_ttl, c.login_max, c.login_window), (7, 10, 5, 900));
+    assert_eq!(
+        (c.retention_days, c.status_cache_ttl, c.login_max, c.login_window),
+        (7, 10, 5, 900)
+    );
     assert!(c.trusted_proxies.is_empty());
 }
 
@@ -34,14 +37,31 @@ fn environment_is_parsed_like_php() {
 fn loose_coercion_matches_php() {
     assert_eq!(loose::numeric(&json!("12.5")), Some(12.5));
     assert_eq!(loose::numeric(&json!(" 3 ")), Some(3.0));
-    for bad in [json!("12abc"), json!("inf"), json!("nan"), json!("0x1A"), json!(true), json!(null), json!([1]), json!("1e999")] {
+    for bad in [
+        json!("12abc"),
+        json!("inf"),
+        json!("nan"),
+        json!("0x1A"),
+        json!(true),
+        json!(null),
+        json!([1]),
+        json!("1e999"),
+    ] {
         assert_eq!(loose::numeric(&bad), None, "{bad}");
     }
     assert_eq!(loose::int(&json!("12abc")), 12);
     assert_eq!(loose::int(&json!(5.9)), 5);
     assert_eq!(loose::int(&json!(true)), 1);
     assert_eq!(loose::int(&json!("abc")), 0);
-    for f in [json!(false), json!(0), json!(""), json!("0"), json!(null), json!([]), json!({})] {
+    for f in [
+        json!(false),
+        json!(0),
+        json!(""),
+        json!("0"),
+        json!(null),
+        json!([]),
+        json!({}),
+    ] {
         assert!(!loose::boolean(&f), "{f}");
     }
     assert!(loose::boolean(&json!("false")));
@@ -64,10 +84,19 @@ async fn database_is_private_migrates_twice_and_cascades() {
     assert_eq!(mode(&data), 0o700);
     assert_eq!(mode(&data.join("suar.db")), 0o600);
 
-    sqlx::query("INSERT INTO servers (id, name, token_hash) VALUES ('s1', 'a', 'h')").execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO metrics (server, ts) VALUES ('s1', 1)").execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO servers (id, name, token_hash) VALUES ('s1', 'a', 'h')")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO metrics (server, ts) VALUES ('s1', 1)")
+        .execute(&db)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM servers").execute(&db).await.unwrap();
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM metrics").fetch_one(&db).await.unwrap();
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM metrics")
+        .fetch_one(&db)
+        .await
+        .unwrap();
     assert_eq!(n, 0);
 
     let id = db::new_id();
@@ -84,7 +113,11 @@ async fn concurrent_writers_wait_instead_of_failing() {
     for i in 0..200 {
         let db = db.clone();
         tasks.spawn(async move {
-            sqlx::query("INSERT INTO settings (key, value) VALUES (?, '1')").bind(format!("k{i}")).execute(&db).await.map(|_| ())
+            sqlx::query("INSERT INTO settings (key, value) VALUES (?, '1')")
+                .bind(format!("k{i}"))
+                .execute(&db)
+                .await
+                .map(|_| ())
         });
     }
     while let Some(r) = tasks.join_next().await {

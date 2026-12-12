@@ -26,8 +26,12 @@ pub fn host_arch() -> &'static str {
 /// The dashboard address as the visitor reached it, empty when the `Host` header cannot be
 /// trusted inside a shell script.
 pub fn base_url(host: &str, https: bool) -> String {
-    let port_ok = |port: &str| port.is_empty()
-        || port.strip_prefix(':').is_some_and(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()));
+    let port_ok = |port: &str| {
+        port.is_empty()
+            || port
+                .strip_prefix(':')
+                .is_some_and(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+    };
     let valid = if let Some(rest) = host.strip_prefix('[') {
         rest.split_once(']').is_some_and(|(address, port)| {
             !address.is_empty() && address.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') && port_ok(port)

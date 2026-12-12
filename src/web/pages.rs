@@ -139,7 +139,13 @@ pub(super) async fn get(ctx: &Ctx, installed: bool) -> Result<Response, Error> {
         "login" => return login_page(ctx, StatusCode::OK, ""),
         "install" => return Ok(render!(InstallPage, frame(ctx, "Set up"), StatusCode::OK)),
         "" => return Ok(redirect(if signed_in { "/dashboard" } else { "/status" })),
-        _ => return Ok(render!(NotFoundPage, frame(ctx, "Page not found"), StatusCode::NOT_FOUND)),
+        _ => {
+            return Ok(render!(
+                NotFoundPage,
+                frame(ctx, "Page not found"),
+                StatusCode::NOT_FOUND
+            ));
+        }
     };
     if name != "status" && !signed_in {
         return Ok(redirect("/login"));
@@ -176,14 +182,25 @@ pub(super) async fn post(ctx: &Ctx, body: &[u8]) -> Result<Response, Error> {
             let email = field("email").filter(|e| auth::valid_email(e)).unwrap_or("");
             login(ctx, email, field("password").unwrap_or(""), field("remember").is_some()).await
         }
-        _ => Ok(json(StatusCode::NOT_FOUND, serde_json::json!({"message": "Invalid POST request"}))),
+        _ => Ok(json(
+            StatusCode::NOT_FOUND,
+            serde_json::json!({"message": "Invalid POST request"}),
+        )),
     }
 }
 
 async fn login(ctx: &Ctx, email: &str, password: &str, remember: bool) -> Result<Response, Error> {
     let (db, config) = (&ctx.state.db, &ctx.state.config);
-    let forwarded = ctx.headers.get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok());
-    let ip = client_ip::client_ip(ctx.peer.ip(), forwarded.collect::<Vec<_>>().into_iter(), &config.trusted_proxies);
+    let forwarded = ctx
+        .headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok());
+    let ip = client_ip::client_ip(
+        ctx.peer.ip(),
+        forwarded.collect::<Vec<_>>().into_iter(),
+        &config.trusted_proxies,
+    );
     let _one_at_a_time = ctx.state.login_lock.lock().await;
     let now = now();
 
@@ -203,7 +220,11 @@ async fn login(ctx: &Ctx, email: &str, password: &str, remember: bool) -> Result
     if let Some(old) = &ctx.session {
         session::destroy(db, &old.id_hash).await?;
     }
-    let lifetime = if remember { session::REMEMBER_LIFETIME } else { session::LIFETIME };
+    let lifetime = if remember {
+        session::REMEMBER_LIFETIME
+    } else {
+        session::LIFETIME
+    };
     let id = session::create(db, now, lifetime).await?;
     let mut response = redirect("/dashboard");
     set_cookie(&mut response, ctx, session::COOKIE, &id, remember.then_some(lifetime));

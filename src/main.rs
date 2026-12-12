@@ -1,12 +1,12 @@
 use clap::{Parser, Subcommand};
+use std::future::IntoFuture;
 use std::io::{BufRead, IsTerminal, Write};
+use std::net::SocketAddr;
 use std::process::ExitCode;
 use suar::auth::{self, Error};
 use suar::config::Config;
 use suar::db;
 use suar::web::AppState;
-use std::future::IntoFuture;
-use std::net::SocketAddr;
 use tokio::signal::unix::{SignalKind, signal};
 
 #[derive(Parser)]
@@ -65,12 +65,25 @@ fn main() -> ExitCode {
     let (name, result) = runtime.block_on(async {
         match cli.command {
             Command::Serve { listen } => ("serve", serve(listen).await.map_err(Some)),
-            Command::Agent { url, token, interval, once } => {
-                let options = suar::agent::Options { url, token, interval, once };
-                ("agent", match suar::agent::run(options).await {
-                    0 => Ok(()),
-                    _ => Err(None),
-                })
+            Command::Agent {
+                url,
+                token,
+                interval,
+                once,
+            } => {
+                let options = suar::agent::Options {
+                    url,
+                    token,
+                    interval,
+                    once,
+                };
+                (
+                    "agent",
+                    match suar::agent::run(options).await {
+                        0 => Ok(()),
+                        _ => Err(None),
+                    },
+                )
             }
             Command::Install { email } => ("install", install(email).await.map_err(Some)),
             Command::Migrate => ("migrate", migrate().await.map_err(Some)),

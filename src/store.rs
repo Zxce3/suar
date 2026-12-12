@@ -44,23 +44,36 @@ pub fn object(text: Option<&str>) -> Map<String, Value> {
 }
 
 pub async fn servers(db: &Db) -> Result<Vec<Server>> {
-    sqlx::query_as("SELECT * FROM servers ORDER BY sort, name").fetch_all(db).await
+    sqlx::query_as("SELECT * FROM servers ORDER BY sort, name")
+        .fetch_all(db)
+        .await
 }
 
 pub async fn server(db: &Db, id: &str) -> Result<Option<Server>> {
-    sqlx::query_as("SELECT * FROM servers WHERE id = ?").bind(id).fetch_optional(db).await
+    sqlx::query_as("SELECT * FROM servers WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await
 }
 
 pub async fn server_by_token(db: &Db, token_hash: &str) -> Result<Option<Server>> {
-    sqlx::query_as("SELECT * FROM servers WHERE token_hash = ?").bind(token_hash).fetch_optional(db).await
+    sqlx::query_as("SELECT * FROM servers WHERE token_hash = ?")
+        .bind(token_hash)
+        .fetch_optional(db)
+        .await
 }
 
 pub async fn monitors(db: &Db) -> Result<Vec<Monitor>> {
-    sqlx::query_as("SELECT * FROM monitors ORDER BY name").fetch_all(db).await
+    sqlx::query_as("SELECT * FROM monitors ORDER BY name")
+        .fetch_all(db)
+        .await
 }
 
 pub async fn monitor(db: &Db, id: &str) -> Result<Option<Monitor>> {
-    sqlx::query_as("SELECT * FROM monitors WHERE id = ?").bind(id).fetch_optional(db).await
+    sqlx::query_as("SELECT * FROM monitors WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await
 }
 
 pub async fn setting(db: &Db, key: &str) -> Result<Value> {
@@ -68,20 +81,28 @@ pub async fn setting(db: &Db, key: &str) -> Result<Value> {
         .bind(key)
         .fetch_optional(db)
         .await?;
-    Ok(row.and_then(|(v,)| serde_json::from_str(&v).ok()).unwrap_or(Value::Null))
+    Ok(row
+        .and_then(|(v,)| serde_json::from_str(&v).ok())
+        .unwrap_or(Value::Null))
 }
 
 pub async fn set_setting(db: &Db, key: &str, value: &Value) -> Result<()> {
-    sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-        .bind(key)
-        .bind(value.to_string())
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(value.to_string())
+    .execute(db)
+    .await?;
     Ok(())
 }
 
 pub async fn site_title(db: &Db) -> Result<String> {
-    Ok(setting(db, "site_title").await?.as_str().unwrap_or("Server Status").to_owned())
+    Ok(setting(db, "site_title")
+        .await?
+        .as_str()
+        .unwrap_or("Server Status")
+        .to_owned())
 }
 
 /// Alert thresholds with their allowed ranges.

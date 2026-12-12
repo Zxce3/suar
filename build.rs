@@ -13,7 +13,9 @@ fn main() {
                 .args(["describe", "--tags", "--always", "--dirty"])
                 .output()
                 .ok()?;
-            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
         })
         .unwrap_or_default();
     // The version ends up in HTML and in the installer script.
