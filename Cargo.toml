@@ -1,0 +1,39 @@
+[package]
+name = "suar"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+description = "Server Uptime, Alerts and Resources: one binary, every server in sight."
+repository = "https://github.com/Zxce3/suar"
+
+[dependencies]
+argon2 = "0.6"
+askama = "0.16"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+getrandom = "0.3"
+hmac = "0.13"
+ipnet = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy"] }
+rpassword = "7"
+rust-embed = "8"
+rustix = { version = "1", features = ["fs", "system"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "signal", "process", "sync", "fs", "io-util"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+opt-level = "s"
