@@ -31,14 +31,20 @@ fn bundle(folder: &str, shared: &[&str], page: &str, extension: &str) -> String 
     out
 }
 
+/// Shared files a page needs on top of its own.
+fn shared<'a>(base: &[&'a str], page: &str) -> Vec<&'a str> {
+    let charts = matches!(page, "server" | "monitors").then_some("chart");
+    base.iter().copied().chain(charts).collect()
+}
+
 fn styles(page: &str) -> String {
-    let dashboard_like = if page == "server" { "server" } else { page };
-    bundle("css", &["base", "parts"], dashboard_like, "css")
+    bundle("css", &shared(&["base", "parts"], page), page, "css")
 }
 
 /// One script per page, wrapped so nothing leaks into the global scope.
 fn scripts(page: &str) -> String {
-    format!("(() => {{\n'use strict';\n{}}})();\n", bundle("js", &["core", "parts"], page, "js"))
+    let body = bundle("js", &shared(&["core", "parts"], page), page, "js");
+    format!("(() => {{\n'use strict';\n{body}}})();\n")
 }
 
 type Links = &'static [(&'static str, &'static str, &'static str)];

@@ -69,8 +69,9 @@ function edit(m) {
 
 /** Response times as bars of the checks in a range, with failures marked. */
 function showChart(m) {
-    const dlg = modal('Response time of ' + m.name, '<div class="seg modal-range" role="group" aria-label="Range">' + ['1h', '6h', '24h', '7d'].map((r) => '<button type="button" data-v="' + r + '">' + r + '</button>').join('') + '</div><div id="results"><p class="loading">Loading…</p></div>');
-    let results = [];
+    const dlg = modal('Response time of ' + m.name, '<div class="seg modal-range" role="group" aria-label="Range">' + ['1h', '6h', '24h', '7d'].map((r) => '<button type="button" data-v="' + r + '">' + r + '</button>').join('') + '</div><div class="chart" id="latency"></div><div id="results"><p class="loading">Loading…</p></div>');
+    let results = [], series = null;
+    const def = { id: 'latency', title: 'Response time', series: [['latency', 'Response']], fmt: (v) => Math.round(v) + ' ms' };
     const key = 'chart-' + m.id;
     const draw = () => {
         const host = $('#results', dlg);
@@ -84,6 +85,11 @@ function showChart(m) {
         $$('.modal-range button', dlg).forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === range));
         try {
             const rows = (await api('GET', '/api/monitors/' + m.id + '/results?range=' + range)).results;
+            const to = Math.floor(Date.now() / 1000);
+            // Failed checks have no response time, so the line only holds the ones that answered.
+            series = { from: to - { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800 }[range], to, points: rows.filter((r) => r.ok) };
+            cursors.delete(def.id);
+            drawChart($('#latency', dlg), def, series, 'No successful checks in this range.');
             // Evenly spaced samples, so a long range still fits one strip.
             const step = Math.max(1, rows.length / TICKS);
             results = rows.length <= TICKS ? rows : Array.from({ length: TICKS }, (_, i) => {
