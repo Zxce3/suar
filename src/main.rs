@@ -22,6 +22,21 @@ enum Command {
     },
     /// Apply database changes after an upgrade
     Migrate,
+    /// Report this machine's metrics to a dashboard
+    Agent {
+        /// Dashboard address (or SUAR_URL)
+        #[arg(long)]
+        url: Option<String>,
+        /// Server token (or SUAR_AGENT_TOKEN)
+        #[arg(long)]
+        token: Option<String>,
+        /// Seconds between reports (or SUAR_INTERVAL)
+        #[arg(long)]
+        interval: Option<String>,
+        /// Report once and exit
+        #[arg(long)]
+        once: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -39,14 +54,24 @@ fn main() -> ExitCode {
     };
     let (name, result) = runtime.block_on(async {
         match cli.command {
-            Command::Install { email } => ("install", install(email).await),
-            Command::Migrate => ("migrate", migrate().await),
+            Command::Agent { url, token, interval, once } => {
+                let options = suar::agent::Options { url, token, interval, once };
+                ("agent", match suar::agent::run(options).await {
+                    0 => Ok(()),
+                    _ => Err(None),
+                })
+            }
+            Command::Install { email } => ("install", install(email).await.map_err(Some)),
+            Command::Migrate => ("migrate", migrate().await.map_err(Some)),
         }
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{name} failed: {e}");
+            // The agent has already said why.
+            if let Some(e) = e {
+                eprintln!("{name} failed: {e}");
+            }
             ExitCode::FAILURE
         }
     }
