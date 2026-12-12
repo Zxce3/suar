@@ -6,6 +6,7 @@ th { font-size: var(--t1); color: var(--dim); font-weight: 600; }
 tr:last-child td { border-bottom: 0; }
 td a { font-weight: 650; color: var(--ink); }
 td .meter { grid-template-columns: minmax(50px, 1fr) 58px; }
+td .meter .name { display: none; }
 @media (max-width: 720px) {
     .toolbar { width: 100%; }
     .toolbar .search { width: 100%; }

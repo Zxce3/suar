@@ -106,6 +106,8 @@ label.check input { width: 18px; height: 18px; accent-color: var(--accent); }
 dialog { border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); color: var(--ink); padding: 0; width: min(560px, calc(100vw - 24px)); }
 dialog::backdrop { background: rgb(10 10 20 / .6); }
 dialog form { padding: var(--s4); }
+dialog h2 { margin-bottom: var(--s3); }
+dialog form > div > * + * { margin-top: var(--s3); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s4); flex-wrap: wrap; }
 .toasts { position: fixed; right: var(--s4); bottom: var(--s4); left: var(--s4); display: grid; justify-items: end; gap: var(--s2); z-index: 50; pointer-events: none; }
 .toast { background: var(--ink); color: var(--bg); padding: var(--s2) var(--s3); border-radius: var(--r1); max-width: 360px; }
