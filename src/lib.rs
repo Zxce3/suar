@@ -13,6 +13,7 @@ pub mod notify;
 pub mod ratelimit;
 pub mod session;
 pub mod store;
+pub mod totp;
 pub mod views;
 pub mod web;
 pub mod worker;

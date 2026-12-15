@@ -604,3 +604,66 @@ async fn public_status_flags_a_server_over_its_limit_without_the_limit() {
     assert_eq!(body.json()["servers"][0]["over_limit"], json!(true));
     assert!(!body.body.contains("alerts"));
 }
+
+#[tokio::test]
+async fn two_factor_sign_in_needs_the_current_code() {
+    let app = TestApp::new(&[]).await;
+    let mut c = app.admin().await;
+    let start = app
+        .api(&mut c, "POST", "/api/settings/totp/start", json!({}))
+        .await
+        .json();
+    let secret = start["secret"].as_str().unwrap().to_owned();
+    assert!(start["uri"].as_str().unwrap().starts_with("otpauth://totp/"));
+    let code = |offset: i64| suar::totp::code(&secret, suar::web::now() + offset).unwrap();
+    let wrong = json!({"secret": secret, "code": "000000x", "password": PASSWORD});
+    assert_eq!(
+        app.api(&mut c, "POST", "/api/settings/totp/enable", wrong)
+            .await
+            .status
+            .as_u16(),
+        400
+    );
+    let right = json!({"secret": secret, "code": code(0), "password": PASSWORD});
+    assert_eq!(
+        app.api(&mut c, "POST", "/api/settings/totp/enable", right)
+            .await
+            .status
+            .as_u16(),
+        200
+    );
+
+    let mut other = Client::default();
+    assert_eq!(
+        app.login(&mut other, PASSWORD, &[]).await.status.as_u16(),
+        401,
+        "password alone"
+    );
+    let mut other = Client::default();
+    let used = code(0);
+    let next = code(30);
+    assert_eq!(
+        app.login(&mut other, PASSWORD, &[("code", &used)])
+            .await
+            .status
+            .as_u16(),
+        401,
+        "a used code"
+    );
+    let mut other = Client::default();
+    assert_eq!(
+        app.login(&mut other, PASSWORD, &[("code", &next)])
+            .await
+            .status
+            .as_u16(),
+        302
+    );
+
+    suar::auth::set_password(&app.state.db, "another-password")
+        .await
+        .unwrap();
+    assert!(
+        !suar::auth::totp_enabled(&app.state.db).await.unwrap(),
+        "passwd is the way back in"
+    );
+}

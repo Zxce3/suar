@@ -167,7 +167,7 @@ async fn passwd() -> Result<(), Error> {
     }
     auth::set_password(&db, &new_password("New password")?).await?;
     db.close().await;
-    println!("Password changed. Every session has been signed out.");
+    println!("Password changed. Every session has been signed out, and two-factor sign-in is off.");
     Ok(())
 }
 

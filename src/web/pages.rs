@@ -87,7 +87,7 @@ macro_rules! page_template {
 }
 
 page_template!(AppPage, "app.html", page: &'a str);
-page_template!(LoginPage, "login.html", login_csrf: &'a str, error: &'a str);
+page_template!(LoginPage, "login.html", login_csrf: &'a str, error: &'a str, two_factor: bool);
 page_template!(InstallPage, "install.html");
 page_template!(NotFoundPage, "404.html");
 
@@ -136,12 +136,14 @@ fn set_cookie(response: &mut Response, ctx: &Ctx, name: &str, value: &str, max_a
 }
 
 /// The login form, reusing the visitor's form token so several tabs keep working.
-fn login_page(ctx: &Ctx, status: StatusCode, error: &str) -> Result<Response, Error> {
+async fn login_page(ctx: &Ctx, status: StatusCode, error: &str) -> Result<Response, Error> {
+    let two_factor = auth::totp_enabled(&ctx.state.db).await?;
     let existing = ctx
         .cookie(session::LOGIN_COOKIE)
         .filter(|token| session::login_token_valid(&ctx.state.secret, token));
     let token = existing.map_or_else(|| session::login_token(&ctx.state.secret), str::to_owned);
-    let mut response = render!(LoginPage, frame(ctx, "Login"), status, login_csrf: &token, error: error);
+    let mut response =
+        render!(LoginPage, frame(ctx, "Login"), status, login_csrf: &token, error: error, two_factor: two_factor);
     if existing.is_none() {
         set_cookie(&mut response, ctx, session::LOGIN_COOKIE, &token, None);
     }
@@ -168,7 +170,7 @@ pub(super) async fn get(ctx: &Ctx, installed: bool) -> Result<Response, Error> {
         "settings" => ("settings", "Settings"),
         "status" => ("status", "Status"),
         "login" if signed_in => return Ok(redirect("/dashboard")),
-        "login" => return login_page(ctx, StatusCode::OK, ""),
+        "login" => return login_page(ctx, StatusCode::OK, "").await,
         "install" => return Ok(render!(InstallPage, frame(ctx, "Set up"), StatusCode::OK)),
         "" => return Ok(redirect(if signed_in { "/dashboard" } else { "/status" })),
         _ => {
@@ -209,10 +211,18 @@ pub(super) async fn post(ctx: &Ctx, body: &[u8]) -> Result<Response, Error> {
             let genuine = ctx.cookie(session::LOGIN_COOKIE).is_some_and(|c| constant_eq(c, token))
                 && session::login_token_valid(&ctx.state.secret, token);
             if !genuine {
-                return login_page(ctx, StatusCode::BAD_REQUEST, "Your session expired. Please try again.");
+                return login_page(ctx, StatusCode::BAD_REQUEST, "Your session expired. Please try again.").await;
             }
             let email = field("email").filter(|e| auth::valid_email(e)).unwrap_or("");
-            login(ctx, email, field("password").unwrap_or(""), field("remember").is_some()).await
+            let code = field("code").unwrap_or("");
+            login(
+                ctx,
+                email,
+                field("password").unwrap_or(""),
+                code,
+                field("remember").is_some(),
+            )
+            .await
         }
         _ => Ok(json(
             StatusCode::NOT_FOUND,
@@ -221,7 +231,7 @@ pub(super) async fn post(ctx: &Ctx, body: &[u8]) -> Result<Response, Error> {
     }
 }
 
-async fn login(ctx: &Ctx, email: &str, password: &str, remember: bool) -> Result<Response, Error> {
+async fn login(ctx: &Ctx, email: &str, password: &str, code: &str, remember: bool) -> Result<Response, Error> {
     let (db, config) = (&ctx.state.db, &ctx.state.config);
     let forwarded = ctx
         .headers
@@ -240,13 +250,19 @@ async fn login(ctx: &Ctx, email: &str, password: &str, remember: bool) -> Result
     if wait > 0 {
         let minutes = (wait + 59) / 60;
         let message = format!("Too many failed attempts. Try again in {minutes} minute(s).");
-        let mut response = login_page(ctx, StatusCode::TOO_MANY_REQUESTS, &message)?;
+        let mut response = login_page(ctx, StatusCode::TOO_MANY_REQUESTS, &message).await?;
         response.headers_mut().insert(header::RETRY_AFTER, wait.into());
         return Ok(response);
     }
-    if !auth::check_credentials(db, email, password).await? {
+    let password_ok = auth::check_credentials(db, email, password).await?;
+    if !password_ok || !auth::check_totp(db, code, now).await? {
         ratelimit::record_failure(db, config, ip, email, now).await?;
-        return login_page(ctx, StatusCode::UNAUTHORIZED, "Invalid email or password.");
+        let message = if auth::totp_enabled(db).await? {
+            "Invalid email, password or code."
+        } else {
+            "Invalid email or password."
+        };
+        return login_page(ctx, StatusCode::UNAUTHORIZED, message).await;
     }
     ratelimit::clear_account(db, email).await?;
     if let Some(old) = &ctx.session {

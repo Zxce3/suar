@@ -13,6 +13,10 @@
             <input type="email" id="email" name="email" autocomplete="username" required autofocus>
             <label for="password">Password</label>
             <input type="password" id="password" name="password" autocomplete="current-password" required>
+            {%- if two_factor %}
+            <label for="code">Code from your authenticator app</label>
+            <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+            {%- endif %}
             <label class="check"><input type="checkbox" name="remember"> Keep me signed in for 30 days</label>
             <button class="primary" type="submit">Sign in</button>
             <p class="dim small">Forgot the password? Run <code>suar passwd</code> on the server.</p>

@@ -40,11 +40,13 @@ function build() {
         + '<p class="hint">A limit of 0 turns that alert off. Meters turn amber within 10 points of a limit and red at the limit.</p><div class="dialog-actions"><button class="primary" type="submit">Save alerts</button></div></form>'
         + '<form class="panel" id="notify-form"><h2>Notifications</h2><div id="channels">' + [n, ...(settings.notify_extra || [])].map(channel).join('') + '</div>'
         + '<div class="dialog-actions"><button type="button" id="add-channel">Add channel</button><button type="button" id="test-notify">Send a test</button><button class="primary" type="submit">Save notifications</button></div></form>'
+        + '<section class="panel"><h2>Two-factor sign-in</h2><p class="hint" id="totp-state"></p><div class="dialog-actions"><button type="button" id="totp-toggle"></button></div></section>'
         + '<section class="panel"><h2>Recent alerts</h2><p class="notice" id="delivery" role="status" hidden></p><ul class="list" id="alert-list"></ul></section>'
         + '<p class="hint">History is kept for ' + settings.retention_days + ' days (SUAR_RETENTION_DAYS).</p>';
     [n, ...(settings.notify_extra || [])].forEach((c, i) => { $$('#channels select', content)[i].value = c.type; });
     linkLabels(content);
     syncNotify();
+    syncTotp();
 }
 
 function renderLists() {
@@ -65,6 +67,32 @@ function syncNotify() {
 }
 
 const channelValues = () => $$('.channel', content).map((box) => Object.fromEntries(['type', 'url', 'token', 'chat_id'].map((k) => [k, $('[name=' + k + ']', box).value])));
+
+let totpOn = false;
+
+async function syncTotp() {
+    totpOn = (await api('GET', '/api/settings/totp')).enabled;
+    $('#totp-state', content).textContent = totpOn ? 'On. Signing in needs a code from your authenticator app.' : 'Off. Turn it on to require a code from an authenticator app when you sign in.';
+    $('#totp-toggle', content).textContent = totpOn ? 'Turn off' : 'Set up';
+}
+
+async function toggleTotp() {
+    const password = '<label>Your password</label><input type="password" name="password" required autocomplete="current-password">';
+    if (totpOn) {
+        modal('Turn off two-factor sign-in', password, { submit: 'Turn off', cancel: 'Cancel', onSubmit: async (form) => {
+            await api('POST', '/api/settings/totp/disable', formData(form));
+            toast('Two-factor sign-in is off'); syncTotp();
+        } });
+        return;
+    }
+    const { secret, uri } = await api('POST', '/api/settings/totp/start', {});
+    modal('Set up two-factor sign-in', '<p>Add this key to your authenticator app, or <a href="' + esc(uri) + '">open it on this device</a>.</p><pre>' + esc(secret.replace(/(.{4})/g, '$1 ').trim()) + '</pre>'
+        + '<label>Code from the app</label><input type="text" name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="6">' + password
+        + '<p class="hint">Lost the device? Run suar passwd on the server.</p>', { submit: 'Turn on', cancel: 'Cancel', onSubmit: async (form) => {
+        await api('POST', '/api/settings/totp/enable', { secret, ...formData(form) });
+        toast('Two-factor sign-in is on'); syncTotp();
+    } });
+}
 
 const reload = poll(15000, async () => {
     try {
@@ -111,6 +139,7 @@ content.addEventListener('click', async (event) => {
         syncNotify();
         return;
     }
+    if (event.target.id === 'totp-toggle') return toggleTotp().catch((e) => toast(e.message, true));
     if (event.target.id === 'add-server') return addServer(reload);
     const button = event.target.closest('button[data-act]');
     if (!button) return;

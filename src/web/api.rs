@@ -7,7 +7,7 @@ use crate::db::{new_id, random};
 use crate::input::{self, Input, ServerChange};
 use crate::session::{constant_eq, hex, sha256_hex};
 use crate::store::{self, Monitor};
-use crate::{history, ingest, loose, notify, views};
+use crate::{auth, history, ingest, loose, notify, totp, views};
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
@@ -253,7 +253,7 @@ async fn route(
         }
         ("DELETE", "monitors", Some(id)) => delete(ctx, "DELETE FROM monitors WHERE id = ?", id).await,
 
-        ("GET", "settings", _) => ok(views::settings(db, config).await?),
+        ("GET", "settings", None) => ok(views::settings(db, config).await?),
         ("PUT" | "PATCH", "settings", _) => match save_settings(ctx, input).await? {
             Some(message) => error(StatusCode::BAD_REQUEST, message),
             None => ok(views::settings(db, config).await?),
@@ -269,6 +269,9 @@ async fn route(
             let status = if sent { StatusCode::OK } else { StatusCode::BAD_GATEWAY };
             Ok(json(status, j!({"sent": sent})))
         }
+
+        ("GET", "settings", Some("totp")) => ok(j!({"enabled": auth::totp_enabled(db).await?})),
+        ("POST", "settings", Some("totp")) => two_factor(ctx, action, input).await,
 
         ("GET", "alerts", _) => {
             let rows: Vec<(String, String, String, String, String, i64, bool)> = sqlx::query_as(
@@ -297,6 +300,42 @@ async fn route(
         }
         _ => not_found(),
     }
+}
+
+async fn two_factor(ctx: &Ctx, action: Option<&str>, input: &Input) -> Result<Response, Error> {
+    let db = &ctx.state.db;
+    let field = |key: &str| input.get(key).map(loose::text).unwrap_or_default();
+    if action == Some("start") {
+        // Nothing is stored until a code from the app proves the secret arrived.
+        let secret = totp::new_secret();
+        let uri = format!("otpauth://totp/Suar?secret={secret}&issuer=Suar");
+        return ok(j!({"secret": secret, "uri": uri}));
+    }
+    if !matches!(action, Some("enable" | "disable")) {
+        return not_found();
+    }
+    let _one_at_a_time = ctx.state.login_lock.lock().await;
+    if !auth::check_password(db, &field("password")).await? {
+        return error(StatusCode::BAD_REQUEST, "Wrong password");
+    }
+    let (secret, step) = if action == Some("enable") {
+        let secret = field("secret");
+        let Some(step) = totp::verify(&secret, &field("code"), now(), 0) else {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "That code does not match. Check the clock on your phone.",
+            );
+        };
+        (secret, step)
+    } else {
+        (String::new(), 0)
+    };
+    sqlx::query("UPDATE admin SET totp_secret = ?, totp_step = ?")
+        .bind(secret)
+        .bind(step)
+        .execute(db)
+        .await?;
+    ok(j!({"enabled": action == Some("enable")}))
 }
 
 async fn delete(ctx: &Ctx, sql: &'static str, id: &str) -> Result<Response, Error> {
