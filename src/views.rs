@@ -52,7 +52,7 @@ pub async fn monitor(db: &Db, m: &Monitor, now: i64) -> Result<Value, sqlx::Erro
         .iter()
         .map(|&(ts, ok, latency)| json!({"ts": ts, "ok": ok, "latency": num(latency)}))
         .collect();
-    Ok(json!({
+    let mut view = json!({
         "id": m.id, "name": m.name, "type": m.kind, "target": m.target,
         "interval": m.interval, "timeout": m.timeout, "expect_status": m.expect_status,
         "enabled": m.enabled, "public": m.public,
@@ -60,7 +60,15 @@ pub async fn monitor(db: &Db, m: &Monitor, now: i64) -> Result<Value, sqlx::Erro
         "fail_streak": m.fail_streak,
         "uptime24": uptime,
         "recent": recent,
-    }))
+    });
+    // Optional checks appear only when set, so the usual payload is unchanged.
+    if !m.keyword.is_empty() {
+        view["keyword"] = json!(m.keyword);
+    }
+    if m.cert_days > 0 {
+        view["cert_days"] = json!(m.cert_days);
+    }
+    Ok(view)
 }
 
 pub async fn servers(db: &Db, private: bool, now: i64) -> Result<Vec<Value>, sqlx::Error> {
@@ -72,17 +80,44 @@ pub async fn servers(db: &Db, private: bool, now: i64) -> Result<Vec<Value>, sql
         .collect())
 }
 
+/// Public servers, flagged when over an alert limit. The limits themselves stay private.
+async fn public_servers(db: &Db, now: i64) -> Result<Vec<Value>, sqlx::Error> {
+    let limits = store::alert_settings(db).await?;
+    let mut views = servers(db, false, now).await?;
+    for view in &mut views {
+        let over = view["online"] == true
+            && ["cpu", "mem", "disk"].iter().any(|&key| {
+                let limit = limits.get(key).and_then(crate::loose::numeric).unwrap_or(0.0);
+                let value = view["live"].get(key).and_then(crate::loose::numeric).unwrap_or(0.0);
+                limit > 0.0 && value >= limit
+            });
+        if over {
+            view["over_limit"] = json!(true);
+        }
+    }
+    Ok(views)
+}
+
 pub async fn settings(db: &Db, config: &Config) -> Result<Value, sqlx::Error> {
-    let notify = store::setting(db, "notify").await?;
-    let text = |key: &str| notify.get(key).and_then(Value::as_str).unwrap_or("");
-    let mask = |key: &str| if text(key).is_empty() { "" } else { "********" };
-    Ok(json!({
+    // Secrets are never sent back to the browser.
+    let channel = |notify: &Value| {
+        let text = |key: &str| notify.get(key).and_then(Value::as_str).unwrap_or("");
+        let mask = |key: &str| if text(key).is_empty() { "" } else { "********" };
+        json!({"type": text("type"), "url": mask("url"), "token": mask("token"), "chat_id": text("chat_id")})
+    };
+    let mut body = json!({
         "site_title": store::site_title(db).await?,
         "public_status": crate::loose::boolean(&store::setting(db, "public_status").await?),
         "alerts": store::alert_settings(db).await?,
-        "notify": {"type": text("type"), "url": mask("url"), "token": mask("token"), "chat_id": text("chat_id")},
+        "notify": channel(&store::setting(db, "notify").await?),
         "retention_days": config.retention_days,
-    }))
+    });
+    if let Value::Array(extra) = store::setting(db, "notify_extra").await?
+        && !extra.is_empty()
+    {
+        body["notify_extra"] = extra.iter().map(channel).collect();
+    }
+    Ok(body)
 }
 
 /// The public status page, `None` while it is turned off.
@@ -100,7 +135,7 @@ pub async fn public_status(db: &Db, now: i64) -> Result<Option<Value>, sqlx::Err
     }
     Ok(Some(json!({
         "title": store::site_title(db).await?,
-        "servers": servers(db, false, now).await?,
+        "servers": public_servers(db, now).await?,
         "monitors": monitors,
         "time": now,
     })))

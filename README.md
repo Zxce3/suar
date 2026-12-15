@@ -31,9 +31,11 @@ no command execution.
 - **Dashboard**: CPU, memory, disk, network, load, uptime and traffic, live.
 - **History**: charts over 1h, 6h, 24h and 7d.
 - **Agents**: one command per Linux server (x86_64, aarch64, armv7).
-- **Monitors**: HTTP(S), TCP and ping, with latency and 24h uptime.
+- **Monitors**: HTTP(S) with optional keyword and certificate expiry checks, TCP
+  and ping, with latency and 24h uptime.
 - **Alerts**: offline, high CPU/memory/disk, failing monitors, with recovery
-  notices, to Discord, Telegram or a webhook.
+  notices, to Discord, Telegram or webhooks, retried until delivered.
+- **Sign-in**: optional two-factor codes from an authenticator app.
 - **Status page**: optional and public, showing only what you mark public.
 
 Data lives in an embedded SQLite database. Nothing else to install.
@@ -105,6 +107,8 @@ suar serve       # http://127.0.0.1:8000, worker included
 ```
 
 There is no web installer, so nobody can claim a fresh instance from a browser.
+
+For a service with HTTPS and a second server, follow the [quick start](docs/quickstart.md).
 
 ## Run it as a service
 

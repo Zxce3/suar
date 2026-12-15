@@ -560,3 +560,110 @@ async fn public_status_cache_can_be_turned_off() {
     rename(&app, "web-2").await;
     assert_eq!(public_names(&app).await, "web-2");
 }
+
+#[tokio::test]
+async fn extra_channels_are_saved_masked_and_validated() {
+    let app = TestApp::new(&[]).await;
+    let mut c = app.admin().await;
+    let patch = |extra: serde_json::Value| json!({"notify_extra": extra});
+    let body = patch(json!([{"type": "discord", "url": "https://example.com/secret"}]));
+    let r = app.api(&mut c, "PATCH", "/api/settings", body).await;
+    assert_eq!(
+        r.json()["notify_extra"],
+        json!([{"type": "discord", "url": "********", "token": "", "chat_id": ""}])
+    );
+    let body = patch(json!([{"type": "discord", "url": "********"}]));
+    app.api(&mut c, "PATCH", "/api/settings", body).await;
+    let (stored,): (String,) = sqlx::query_as("SELECT value FROM settings WHERE key = 'notify_extra'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert!(stored.contains("https://example.com/secret"));
+    let r = app
+        .api(&mut c, "PATCH", "/api/settings", patch(json!([{"type": "sms"}])))
+        .await;
+    assert_eq!(r.status.as_u16(), 400);
+}
+
+#[tokio::test]
+async fn public_status_flags_a_server_over_its_limit_without_the_limit() {
+    let app = TestApp::new(&[]).await;
+    let mut c = app.admin().await;
+    let (id, token) = create(&app, &mut c, json!({"name": "box"})).await;
+    app.api(&mut c, "PATCH", &format!("/api/servers/{id}"), json!({"public": true}))
+        .await;
+    app.api(
+        &mut c,
+        "PATCH",
+        "/api/settings",
+        json!({"public_status": true, "alerts": {"cpu": 100, "mem": 100, "disk": 1}}),
+    )
+    .await;
+    report(&app, &token, payload()).await;
+    let body = app.get(&mut Client::default(), "/api/public").await;
+    assert_eq!(body.json()["servers"][0]["over_limit"], json!(true));
+    assert!(!body.body.contains("alerts"));
+}
+
+#[tokio::test]
+async fn two_factor_sign_in_needs_the_current_code() {
+    let app = TestApp::new(&[]).await;
+    let mut c = app.admin().await;
+    let start = app
+        .api(&mut c, "POST", "/api/settings/totp/start", json!({}))
+        .await
+        .json();
+    let secret = start["secret"].as_str().unwrap().to_owned();
+    assert!(start["uri"].as_str().unwrap().starts_with("otpauth://totp/"));
+    let code = |offset: i64| suar::totp::code(&secret, suar::web::now() + offset).unwrap();
+    let wrong = json!({"secret": secret, "code": "000000x", "password": PASSWORD});
+    assert_eq!(
+        app.api(&mut c, "POST", "/api/settings/totp/enable", wrong)
+            .await
+            .status
+            .as_u16(),
+        400
+    );
+    let right = json!({"secret": secret, "code": code(0), "password": PASSWORD});
+    assert_eq!(
+        app.api(&mut c, "POST", "/api/settings/totp/enable", right)
+            .await
+            .status
+            .as_u16(),
+        200
+    );
+
+    let mut other = Client::default();
+    assert_eq!(
+        app.login(&mut other, PASSWORD, &[]).await.status.as_u16(),
+        401,
+        "password alone"
+    );
+    let mut other = Client::default();
+    let used = code(0);
+    let next = code(30);
+    assert_eq!(
+        app.login(&mut other, PASSWORD, &[("code", &used)])
+            .await
+            .status
+            .as_u16(),
+        401,
+        "a used code"
+    );
+    let mut other = Client::default();
+    assert_eq!(
+        app.login(&mut other, PASSWORD, &[("code", &next)])
+            .await
+            .status
+            .as_u16(),
+        302
+    );
+
+    suar::auth::set_password(&app.state.db, "another-password")
+        .await
+        .unwrap();
+    assert!(
+        !suar::auth::totp_enabled(&app.state.db).await.unwrap(),
+        "passwd is the way back in"
+    );
+}

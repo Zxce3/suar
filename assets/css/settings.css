@@ -6,3 +6,6 @@
 .panel-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s2); }
 .hint { color: var(--dim); font-size: var(--t2); margin-top: var(--s2); max-width: 70ch; }
 .fields { display: grid; gap: 0 var(--s3); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.notice { margin: var(--s3) 0 0; padding: var(--s3); border-radius: var(--r1); background: var(--warn-soft); color: var(--warn); overflow-wrap: anywhere; }
+.channel { border: 0; margin: 0; padding: 0; min-width: 0; }
+.channel + .channel { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }

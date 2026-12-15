@@ -12,3 +12,5 @@ td .meter .name { display: none; }
     .toolbar .search { width: 100%; }
     #view { display: none; }
 }
+/* a wide table scrolls sideways; the server name stays put */
+.table-wrap th:first-child, .table-wrap td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); box-shadow: 1px 0 0 var(--line); }

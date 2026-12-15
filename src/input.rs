@@ -69,6 +69,7 @@ pub fn monitor(input: &Input, current: Option<&Monitor>) -> Result<Monitor, &'st
         Some(m) => match json!({
             "name": m.name, "type": m.kind, "target": m.target, "interval": m.interval, "timeout": m.timeout,
             "expect_status": m.expect_status, "enabled": m.enabled, "public": m.public,
+            "keyword": m.keyword, "cert_days": m.cert_days,
         }) {
             Value::Object(map) => map,
             _ => Map::new(),
@@ -100,6 +101,8 @@ pub fn monitor(input: &Input, current: Option<&Monitor>) -> Result<Monitor, &'st
         interval: bounded("interval", 60, 10, 86400),
         timeout: bounded("timeout", 10, 1, 60),
         expect_status: bounded("expect_status", 0, 0, 599),
+        keyword: crate::loose::clip(&get("keyword").map(text).unwrap_or_default(), 200),
+        cert_days: bounded("cert_days", 0, 0, 365),
         enabled: get("enabled").is_none_or(boolean),
         public: get("public").is_some_and(boolean),
         last_run: 0,
@@ -117,6 +120,19 @@ pub fn alerts(input: &Input, mut current: Map<String, Value>) -> Map<String, Val
         }
     }
     current
+}
+
+/// Channels besides the first one, at most four. Masked secrets keep the value at that position.
+pub fn notify_extra(list: &[Value], old: &Value) -> Result<Value, &'static str> {
+    if list.len() > 4 {
+        return Err("At most five notification channels");
+    }
+    let mut channels = Vec::new();
+    for (position, item) in list.iter().enumerate() {
+        let input = item.as_object().ok_or("Unknown notification type")?;
+        channels.push(notify(input, &old[position])?);
+    }
+    Ok(Value::Array(channels))
 }
 
 /// The notification channel to store. A masked secret keeps the old one.

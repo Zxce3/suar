@@ -89,3 +89,12 @@ a.server:hover { border-color: var(--accent); }
 .auth .panel p + p, .auth .panel pre + p, .auth form p { margin-top: var(--s3); }
 .auth form > label:first-of-type { margin-top: 0; }
 .auth button.primary, .auth .btn.primary { width: 100%; margin-top: var(--s3); }
+
+/* phones: one problem per line, and the explanation moves below a long name */
+@media (max-width: 480px) {
+    .signal { padding: var(--s3); gap: var(--s2); }
+    .signal ul { flex-direction: column; }
+    .signal li { flex-wrap: wrap; row-gap: 0; }
+    .signal li a, .signal li b { overflow-wrap: anywhere; }
+    .monitor .facts { grid-template-columns: auto 1fr; }
+}

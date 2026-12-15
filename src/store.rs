@@ -30,6 +30,8 @@ pub struct Monitor {
     pub interval: i64,
     pub timeout: i64,
     pub expect_status: i64,
+    pub keyword: String,
+    pub cert_days: i64,
     pub enabled: bool,
     pub public: bool,
     pub last_run: i64,

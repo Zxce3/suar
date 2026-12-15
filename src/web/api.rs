@@ -7,7 +7,7 @@ use crate::db::{new_id, random};
 use crate::input::{self, Input, ServerChange};
 use crate::session::{constant_eq, hex, sha256_hex};
 use crate::store::{self, Monitor};
-use crate::{history, ingest, loose, notify, views};
+use crate::{auth, history, ingest, loose, notify, totp, views};
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
@@ -253,7 +253,7 @@ async fn route(
         }
         ("DELETE", "monitors", Some(id)) => delete(ctx, "DELETE FROM monitors WHERE id = ?", id).await,
 
-        ("GET", "settings", _) => ok(views::settings(db, config).await?),
+        ("GET", "settings", None) => ok(views::settings(db, config).await?),
         ("PUT" | "PATCH", "settings", _) => match save_settings(ctx, input).await? {
             Some(message) => error(StatusCode::BAD_REQUEST, message),
             None => ok(views::settings(db, config).await?),
@@ -270,6 +270,9 @@ async fn route(
             Ok(json(status, j!({"sent": sent})))
         }
 
+        ("GET", "settings", Some("totp")) => ok(j!({"enabled": auth::totp_enabled(db).await?})),
+        ("POST", "settings", Some("totp")) => two_factor(ctx, action, input).await,
+
         ("GET", "alerts", _) => {
             let rows: Vec<(String, String, String, String, String, i64, bool)> = sqlx::query_as(
                 "SELECT id, kind, ref, subject, message, ts, resolved FROM alert_events ORDER BY ts DESC, rowid DESC LIMIT 50",
@@ -282,10 +285,57 @@ async fn route(
                     j!({"id": id, "kind": kind, "ref": reference, "subject": subject, "message": message, "ts": ts, "resolved": resolved})
                 })
                 .collect();
-            ok(j!({"alerts": alerts}))
+            let (pending,): (i64,) = sqlx::query_as("SELECT count(*) FROM outbox").fetch_one(db).await?;
+            let failed: Option<(String,)> =
+                sqlx::query_as("SELECT error FROM outbox WHERE error <> '' ORDER BY id LIMIT 1")
+                    .fetch_optional(db)
+                    .await?;
+            let mut body = j!({"alerts": alerts});
+            // Only present while something is waiting, so the usual payload is unchanged.
+            if pending > 0 {
+                let error = failed.map(|(e,)| e).unwrap_or_default();
+                body["delivery"] = j!({"pending": pending, "error": error});
+            }
+            ok(body)
         }
         _ => not_found(),
     }
+}
+
+async fn two_factor(ctx: &Ctx, action: Option<&str>, input: &Input) -> Result<Response, Error> {
+    let db = &ctx.state.db;
+    let field = |key: &str| input.get(key).map(loose::text).unwrap_or_default();
+    if action == Some("start") {
+        // Nothing is stored until a code from the app proves the secret arrived.
+        let secret = totp::new_secret();
+        let uri = format!("otpauth://totp/Suar?secret={secret}&issuer=Suar");
+        return ok(j!({"secret": secret, "uri": uri}));
+    }
+    if !matches!(action, Some("enable" | "disable")) {
+        return not_found();
+    }
+    let _one_at_a_time = ctx.state.login_lock.lock().await;
+    if !auth::check_password(db, &field("password")).await? {
+        return error(StatusCode::BAD_REQUEST, "Wrong password");
+    }
+    let (secret, step) = if action == Some("enable") {
+        let secret = field("secret");
+        let Some(step) = totp::verify(&secret, &field("code"), now(), 0) else {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "That code does not match. Check the clock on your phone.",
+            );
+        };
+        (secret, step)
+    } else {
+        (String::new(), 0)
+    };
+    sqlx::query("UPDATE admin SET totp_secret = ?, totp_step = ?")
+        .bind(secret)
+        .bind(step)
+        .execute(db)
+        .await?;
+    ok(j!({"enabled": action == Some("enable")}))
 }
 
 async fn delete(ctx: &Ctx, sql: &'static str, id: &str) -> Result<Response, Error> {
@@ -314,7 +364,7 @@ async fn update_server(ctx: &Ctx, id: &str, change: &ServerChange) -> Result<(),
 
 async fn update_monitor(ctx: &Ctx, id: &str, m: &Monitor) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE monitors SET name = ?, type = ?, target = ?, interval = ?, timeout = ?, expect_status = ?, enabled = ?, public = ? WHERE id = ?",
+        "UPDATE monitors SET name = ?, type = ?, target = ?, interval = ?, timeout = ?, expect_status = ?, enabled = ?, public = ?, keyword = ?, cert_days = ? WHERE id = ?",
     )
     .bind(&m.name)
     .bind(&m.kind)
@@ -324,6 +374,8 @@ async fn update_monitor(ctx: &Ctx, id: &str, m: &Monitor) -> Result<(), sqlx::Er
     .bind(m.expect_status)
     .bind(m.enabled)
     .bind(m.public)
+    .bind(&m.keyword)
+    .bind(m.cert_days)
     .bind(id)
     .execute(&ctx.state.db)
     .await?;
@@ -353,6 +405,12 @@ async fn save_settings(ctx: &Ctx, input: &Input) -> Result<Option<&'static str>,
     if let Some(Value::Object(channel)) = set("notify") {
         match input::notify(channel, &store::setting(db, "notify").await?) {
             Ok(value) => store::set_setting(db, "notify", &value).await?,
+            Err(message) => return Ok(Some(message)),
+        }
+    }
+    if let Some(Value::Array(list)) = set("notify_extra") {
+        match input::notify_extra(list, &store::setting(db, "notify_extra").await?) {
+            Ok(value) => store::set_setting(db, "notify_extra", &value).await?,
             Err(message) => return Ok(Some(message)),
         }
     }

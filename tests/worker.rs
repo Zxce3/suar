@@ -24,6 +24,7 @@ async fn sink() -> (String, Hooks) {
             "/slow",
             get(|| async { tokio::time::sleep(Duration::from_secs(1)).await }),
         )
+        .route("/words", get(|| async { "service is healthy" }))
         .route("/teapot", get(|| async { axum::http::StatusCode::IM_A_TEAPOT }))
         .route("/hop", get(|| async { axum::response::Redirect::temporary("/slow") }))
         .route("/loop", get(|| async { axum::response::Redirect::temporary("/loop") }))
@@ -333,4 +334,100 @@ async fn prune_deletes_every_expired_row() {
     assert_eq!(count(&app, "SELECT count(*) FROM metrics").await, 5);
     assert_eq!(count(&app, "SELECT count(*) FROM monitor_results").await, 0);
     assert_eq!(count(&app, "SELECT count(*) FROM alert_events").await, 2);
+}
+
+#[tokio::test]
+async fn a_failed_notification_is_retried_until_delivered() {
+    let app = TestApp::new(&[]).await;
+    let (url, hooks) = sink().await;
+    webhook(&app, "http://127.0.0.1:1/dead").await;
+    server(&app, "s1", "box", 1, json!({})).await;
+    let mut breach = HashMap::new();
+    evaluate(&app, &mut breach, 1000).await;
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM outbox WHERE attempts = 1 AND error <> ''").await,
+        1
+    );
+
+    sqlx::query("UPDATE settings SET value = ? WHERE key = 'notify'")
+        .bind(json!({"type": "webhook", "url": format!("{url}/hook")}).to_string())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    evaluate(&app, &mut breach, 1010).await;
+    assert!(hooks.lock().unwrap().is_empty(), "not before the backoff has passed");
+    evaluate(&app, &mut breach, 1030).await;
+    assert_eq!(hooks.lock().unwrap().len(), 1);
+    assert_eq!(count(&app, "SELECT count(*) FROM outbox").await, 0);
+    evaluate(&app, &mut breach, 1100).await;
+    assert_eq!(hooks.lock().unwrap().len(), 1, "sent once");
+}
+
+#[tokio::test]
+async fn a_recovery_never_overtakes_its_alert() {
+    let app = TestApp::new(&[]).await;
+    let (url, hooks) = sink().await;
+    webhook(&app, "http://127.0.0.1:1/dead").await;
+    server(&app, "s1", "box", 1, json!({})).await;
+    let mut breach = HashMap::new();
+    evaluate(&app, &mut breach, 1000).await;
+    sqlx::query("UPDATE settings SET value = ? WHERE key = 'notify'")
+        .bind(json!({"type": "webhook", "url": format!("{url}/hook")}).to_string())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    exec(&app, "UPDATE servers SET last_seen = 1010").await;
+    evaluate(&app, &mut breach, 1010).await;
+    assert!(hooks.lock().unwrap().is_empty(), "the recovery waits behind the alert");
+    exec(&app, "UPDATE servers SET last_seen = 1040").await;
+    evaluate(&app, &mut breach, 1040).await;
+    let titles: Vec<String> = hooks
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(titles, ["[ALERT] box", "[OK] box"]);
+}
+
+#[tokio::test]
+async fn every_configured_channel_gets_the_alert_and_fails_alone() {
+    let app = TestApp::new(&[]).await;
+    let (url, hooks) = sink().await;
+    webhook(&app, "http://127.0.0.1:1/dead").await;
+    let extra = json!([{"type": "webhook", "url": format!("{url}/hook")}]).to_string();
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('notify_extra', ?)")
+        .bind(extra)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    server(&app, "s1", "box", 1, json!({})).await;
+    evaluate(&app, &mut HashMap::new(), 1000).await;
+    assert_eq!(
+        hooks.lock().unwrap().len(),
+        1,
+        "the dead channel does not hold the other back"
+    );
+    assert_eq!(count(&app, "SELECT count(*) FROM outbox").await, 1);
+}
+
+#[tokio::test]
+async fn an_http_monitor_can_require_a_keyword() {
+    let (url, _) = sink().await;
+    let target = format!("{url}/words");
+    let found = worker::check_http(&target, Duration::from_secs(5), 0, "healthy", 0).await;
+    assert!(found.ok, "{found:?}");
+    let missing = worker::check_http(&target, Duration::from_secs(5), 0, "broken", 0).await;
+    assert_eq!((missing.ok, missing.error.as_str()), (false, "Keyword not found"));
+}
+
+#[test]
+fn certificate_days_left_are_counted_from_the_expiry_date() {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::new(vec!["example.test".to_owned()]).unwrap();
+    params.not_after = rcgen::date_time_ymd(2030, 1, 11);
+    let cert = params.self_signed(&key).unwrap();
+    let ten_days_before = 1_893_456_000; // 2030-01-01T00:00:00Z
+    assert_eq!(worker::cert_days_left(cert.der(), ten_days_before), Some(10));
+    assert_eq!(worker::cert_days_left(b"not a certificate", 0), None);
 }
