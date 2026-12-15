@@ -40,7 +40,11 @@ const GIVE_UP_AFTER: i64 = 86400;
 
 /// The configured channels. An outbox row refers to one by its position here.
 async fn channels(db: &Db) -> Result<Vec<Value>, sqlx::Error> {
-    Ok(vec![store::setting(db, "notify").await?])
+    let mut channels = vec![store::setting(db, "notify").await?];
+    if let Value::Array(extra) = store::setting(db, "notify_extra").await? {
+        channels.extend(extra);
+    }
+    Ok(channels)
 }
 
 /// Posts one message to one channel. The error never holds the URL, which is a secret.

@@ -367,5 +367,11 @@ async fn save_settings(ctx: &Ctx, input: &Input) -> Result<Option<&'static str>,
             Err(message) => return Ok(Some(message)),
         }
     }
+    if let Some(Value::Array(list)) = set("notify_extra") {
+        match input::notify_extra(list, &store::setting(db, "notify_extra").await?) {
+            Ok(value) => store::set_setting(db, "notify_extra", &value).await?,
+            Err(message) => return Ok(Some(message)),
+        }
+    }
     Ok(None)
 }

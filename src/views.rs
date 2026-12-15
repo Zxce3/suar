@@ -73,16 +73,25 @@ pub async fn servers(db: &Db, private: bool, now: i64) -> Result<Vec<Value>, sql
 }
 
 pub async fn settings(db: &Db, config: &Config) -> Result<Value, sqlx::Error> {
-    let notify = store::setting(db, "notify").await?;
-    let text = |key: &str| notify.get(key).and_then(Value::as_str).unwrap_or("");
-    let mask = |key: &str| if text(key).is_empty() { "" } else { "********" };
-    Ok(json!({
+    // Secrets are never sent back to the browser.
+    let channel = |notify: &Value| {
+        let text = |key: &str| notify.get(key).and_then(Value::as_str).unwrap_or("");
+        let mask = |key: &str| if text(key).is_empty() { "" } else { "********" };
+        json!({"type": text("type"), "url": mask("url"), "token": mask("token"), "chat_id": text("chat_id")})
+    };
+    let mut body = json!({
         "site_title": store::site_title(db).await?,
         "public_status": crate::loose::boolean(&store::setting(db, "public_status").await?),
         "alerts": store::alert_settings(db).await?,
-        "notify": {"type": text("type"), "url": mask("url"), "token": mask("token"), "chat_id": text("chat_id")},
+        "notify": channel(&store::setting(db, "notify").await?),
         "retention_days": config.retention_days,
-    }))
+    });
+    if let Value::Array(extra) = store::setting(db, "notify_extra").await?
+        && !extra.is_empty()
+    {
+        body["notify_extra"] = extra.iter().map(channel).collect();
+    }
+    Ok(body)
 }
 
 /// The public status page, `None` while it is turned off.

@@ -388,3 +388,24 @@ async fn a_recovery_never_overtakes_its_alert() {
         .collect();
     assert_eq!(titles, ["[ALERT] box", "[OK] box"]);
 }
+
+#[tokio::test]
+async fn every_configured_channel_gets_the_alert_and_fails_alone() {
+    let app = TestApp::new(&[]).await;
+    let (url, hooks) = sink().await;
+    webhook(&app, "http://127.0.0.1:1/dead").await;
+    let extra = json!([{"type": "webhook", "url": format!("{url}/hook")}]).to_string();
+    sqlx::query("INSERT INTO settings (key, value) VALUES ('notify_extra', ?)")
+        .bind(extra)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    server(&app, "s1", "box", 1, json!({})).await;
+    evaluate(&app, &mut HashMap::new(), 1000).await;
+    assert_eq!(
+        hooks.lock().unwrap().len(),
+        1,
+        "the dead channel does not hold the other back"
+    );
+    assert_eq!(count(&app, "SELECT count(*) FROM outbox").await, 1);
+}

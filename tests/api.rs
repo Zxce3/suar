@@ -560,3 +560,27 @@ async fn public_status_cache_can_be_turned_off() {
     rename(&app, "web-2").await;
     assert_eq!(public_names(&app).await, "web-2");
 }
+
+#[tokio::test]
+async fn extra_channels_are_saved_masked_and_validated() {
+    let app = TestApp::new(&[]).await;
+    let mut c = app.admin().await;
+    let patch = |extra: serde_json::Value| json!({"notify_extra": extra});
+    let body = patch(json!([{"type": "discord", "url": "https://example.com/secret"}]));
+    let r = app.api(&mut c, "PATCH", "/api/settings", body).await;
+    assert_eq!(
+        r.json()["notify_extra"],
+        json!([{"type": "discord", "url": "********", "token": "", "chat_id": ""}])
+    );
+    let body = patch(json!([{"type": "discord", "url": "********"}]));
+    app.api(&mut c, "PATCH", "/api/settings", body).await;
+    let (stored,): (String,) = sqlx::query_as("SELECT value FROM settings WHERE key = 'notify_extra'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert!(stored.contains("https://example.com/secret"));
+    let r = app
+        .api(&mut c, "PATCH", "/api/settings", patch(json!([{"type": "sms"}])))
+        .await;
+    assert_eq!(r.status.as_u16(), 400);
+}

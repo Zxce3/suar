@@ -119,6 +119,19 @@ pub fn alerts(input: &Input, mut current: Map<String, Value>) -> Map<String, Val
     current
 }
 
+/// Channels besides the first one, at most four. Masked secrets keep the value at that position.
+pub fn notify_extra(list: &[Value], old: &Value) -> Result<Value, &'static str> {
+    if list.len() > 4 {
+        return Err("At most five notification channels");
+    }
+    let mut channels = Vec::new();
+    for (position, item) in list.iter().enumerate() {
+        let input = item.as_object().ok_or("Unknown notification type")?;
+        channels.push(notify(input, &old[position])?);
+    }
+    Ok(Value::Array(channels))
+}
+
 /// The notification channel to store. A masked secret keeps the old one.
 pub fn notify(input: &Input, old: &Value) -> Result<Value, &'static str> {
     let kind = input.get("type").map(text).unwrap_or_default();
