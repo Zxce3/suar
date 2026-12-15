@@ -282,7 +282,18 @@ async fn route(
                     j!({"id": id, "kind": kind, "ref": reference, "subject": subject, "message": message, "ts": ts, "resolved": resolved})
                 })
                 .collect();
-            ok(j!({"alerts": alerts}))
+            let (pending,): (i64,) = sqlx::query_as("SELECT count(*) FROM outbox").fetch_one(db).await?;
+            let failed: Option<(String,)> =
+                sqlx::query_as("SELECT error FROM outbox WHERE error <> '' ORDER BY id LIMIT 1")
+                    .fetch_optional(db)
+                    .await?;
+            let mut body = j!({"alerts": alerts});
+            // Only present while something is waiting, so the usual payload is unchanged.
+            if pending > 0 {
+                let error = failed.map(|(e,)| e).unwrap_or_default();
+                body["delivery"] = j!({"pending": pending, "error": error});
+            }
+            ok(body)
         }
         _ => not_found(),
     }

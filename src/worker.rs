@@ -229,7 +229,6 @@ pub async fn run_due_monitors(db: &Db, now: i64) -> Result<(), Error> {
 /// Open alerts, loaded once per pass.
 struct Alerts<'a> {
     db: &'a Db,
-    http: &'a reqwest::Client,
     /// (kind, ref) -> event id
     open: HashMap<(String, String), String>,
     now: i64,
@@ -254,7 +253,7 @@ impl Alerts<'_> {
             .execute(self.db)
             .await?;
         self.open.insert(key, id);
-        crate::notify::send(self.db, self.http, &format!("[ALERT] {subject}"), &message).await;
+        crate::notify::enqueue(self.db, &format!("[ALERT] {subject}"), &message, self.now).await?;
         Ok(())
     }
 
@@ -272,7 +271,7 @@ impl Alerts<'_> {
             .bind(id)
             .execute(self.db)
             .await?;
-        crate::notify::send(self.db, self.http, &format!("[OK] {subject}"), &message).await;
+        crate::notify::enqueue(self.db, &format!("[OK] {subject}"), &message, self.now).await?;
         Ok(())
     }
 }
@@ -294,7 +293,7 @@ pub async fn evaluate_alerts(
         .into_iter()
         .map(|(kind, reference, id)| ((kind, reference), id))
         .collect();
-    let mut alerts = Alerts { db, http, open, now };
+    let mut alerts = Alerts { db, open, now };
 
     for server in store::servers(db).await? {
         let (id, name, seen) = (&server.id, &server.name, server.last_seen);
@@ -341,6 +340,7 @@ pub async fn evaluate_alerts(
                 .await?;
         }
     }
+    crate::notify::deliver(db, http, now).await?;
     Ok(())
 }
 

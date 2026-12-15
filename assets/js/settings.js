@@ -1,4 +1,4 @@
-let servers = [], settings = null, alerts = [], version = '';
+let servers = [], settings = null, alerts = [], delivery = {}, version = '';
 app.innerHTML = '<div class="settings"><div class="page-head"><h1>Settings</h1></div><div id="content"><p class="loading" role="status">Loading settings…</p></div></div>';
 const content = $('#content');
 
@@ -34,7 +34,7 @@ function build() {
         + '<div id="notify-url"><label>Webhook URL</label><input type="text" name="url" autocomplete="off" value="' + esc(n.url) + '"></div>'
         + '<div id="notify-tg" class="row"><div><label>Bot token</label><input type="text" name="token" autocomplete="off" value="' + esc(n.token) + '"></div><div><label>Chat ID</label><input type="text" name="chat_id" value="' + esc(n.chat_id) + '"></div></div>'
         + '<div class="dialog-actions"><button type="button" id="test-notify">Send a test</button><button class="primary" type="submit">Save notifications</button></div></form>'
-        + '<section class="panel"><h2>Recent alerts</h2><ul class="list" id="alert-list"></ul></section>'
+        + '<section class="panel"><h2>Recent alerts</h2><p class="notice" id="delivery" role="status" hidden></p><ul class="list" id="alert-list"></ul></section>'
         + '<p class="hint">History is kept for ' + settings.retention_days + ' days (SUAR_RETENTION_DAYS).</p>';
     $('select[name=type]', content).value = n.type;
     linkLabels(content);
@@ -44,6 +44,9 @@ function build() {
 function renderLists() {
     morph($('#server-list'), serverList());
     morph($('#alert-list'), alertList());
+    const note = $('#delivery');
+    note.hidden = !delivery.error;
+    note.textContent = delivery.error ? plural(delivery.pending, 'notification') + ' not delivered yet, retrying. Last error: ' + delivery.error : '';
 }
 
 function syncNotify() {
@@ -57,6 +60,7 @@ const reload = poll(15000, async () => {
         const [s, al] = await Promise.all([api('GET', '/api/servers'), api('GET', '/api/alerts')]);
         servers = s.servers;
         alerts = al.alerts;
+        delivery = al.delivery || {};
         if (!settings) {
             settings = await api('GET', '/api/settings');
             build();

@@ -334,3 +334,57 @@ async fn prune_deletes_every_expired_row() {
     assert_eq!(count(&app, "SELECT count(*) FROM monitor_results").await, 0);
     assert_eq!(count(&app, "SELECT count(*) FROM alert_events").await, 2);
 }
+
+#[tokio::test]
+async fn a_failed_notification_is_retried_until_delivered() {
+    let app = TestApp::new(&[]).await;
+    let (url, hooks) = sink().await;
+    webhook(&app, "http://127.0.0.1:1/dead").await;
+    server(&app, "s1", "box", 1, json!({})).await;
+    let mut breach = HashMap::new();
+    evaluate(&app, &mut breach, 1000).await;
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM outbox WHERE attempts = 1 AND error <> ''").await,
+        1
+    );
+
+    sqlx::query("UPDATE settings SET value = ? WHERE key = 'notify'")
+        .bind(json!({"type": "webhook", "url": format!("{url}/hook")}).to_string())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    evaluate(&app, &mut breach, 1010).await;
+    assert!(hooks.lock().unwrap().is_empty(), "not before the backoff has passed");
+    evaluate(&app, &mut breach, 1030).await;
+    assert_eq!(hooks.lock().unwrap().len(), 1);
+    assert_eq!(count(&app, "SELECT count(*) FROM outbox").await, 0);
+    evaluate(&app, &mut breach, 1100).await;
+    assert_eq!(hooks.lock().unwrap().len(), 1, "sent once");
+}
+
+#[tokio::test]
+async fn a_recovery_never_overtakes_its_alert() {
+    let app = TestApp::new(&[]).await;
+    let (url, hooks) = sink().await;
+    webhook(&app, "http://127.0.0.1:1/dead").await;
+    server(&app, "s1", "box", 1, json!({})).await;
+    let mut breach = HashMap::new();
+    evaluate(&app, &mut breach, 1000).await;
+    sqlx::query("UPDATE settings SET value = ? WHERE key = 'notify'")
+        .bind(json!({"type": "webhook", "url": format!("{url}/hook")}).to_string())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    exec(&app, "UPDATE servers SET last_seen = 1010").await;
+    evaluate(&app, &mut breach, 1010).await;
+    assert!(hooks.lock().unwrap().is_empty(), "the recovery waits behind the alert");
+    exec(&app, "UPDATE servers SET last_seen = 1040").await;
+    evaluate(&app, &mut breach, 1040).await;
+    let titles: Vec<String> = hooks
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|h| h["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(titles, ["[ALERT] box", "[OK] box"]);
+}
