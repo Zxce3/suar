@@ -141,7 +141,8 @@ for (const path of ['/dashboard', '/monitors', '/settings', '/server?id=demo0000
         .map((e) => ({ n: (e.getAttribute('aria-label') || e.textContent || e.name || e.tagName).trim().slice(0, 20), w: e.getBoundingClientRect().width, h: e.getBoundingClientRect().height }))
         .filter((r) => r.h < (r.n.startsWith('Recent checks') || r.n.startsWith('Response time') ? 30 : 44) || r.w < 44).map((r) => r.n + ' ' + Math.round(r.w) + 'x' + Math.round(r.h))`);
     check(`tap targets on ${path}`, small.length === 0, small.slice(0, 5).join('; '));
-    check(`navigation is one line on ${path}`, await js(`document.querySelector('.topbar').getBoundingClientRect().height <= 53 && new Set([...document.querySelectorAll('.nav a')].map((a) => Math.round(a.getBoundingClientRect().top))).size === 1`));
+    // Phones up to 480px give the links a row of their own; they must never clip or overlap.
+    check(`navigation fits on ${path}`, await js(`document.querySelector('.topbar').getBoundingClientRect().height <= (innerWidth <= 480 ? 100 : 53) && new Set([...document.querySelectorAll('.nav a')].map((a) => Math.round(a.getBoundingClientRect().top))).size === 1 && [...document.querySelectorAll('.nav a')].every((a) => a.scrollWidth <= a.clientWidth)`));
     check(`no sideways scroll on ${path}`, await js(`document.documentElement.scrollWidth <= innerWidth`));
 }
 await go(`${DEMO}/monitors`);
@@ -165,7 +166,7 @@ for (const path of ['/dashboard', '/server?id=demo00000000002']) {
         bad.push(...await js(`(() => {
             const out = [], w = innerWidth;
             if (document.documentElement.scrollWidth > w) out.push(w + ': page scrolls sideways');
-            if (document.querySelector('.topbar').getBoundingClientRect().height > 61) out.push(w + ': navigation wraps');
+            if (document.querySelector('.topbar').getBoundingClientRect().height > (w <= 480 ? 100 : 61)) out.push(w + ': navigation wraps');
             const rows = (items) => { const m = new Map(); for (const e of items) { const r = e.getBoundingClientRect(); const k = Math.round(r.top); m.set(k, (m.get(k) || 0) + r.width); } return [...m.values()]; };
             for (const grid of document.querySelectorAll('.stats, .charts')) {
                 const full = grid.getBoundingClientRect().width, gap = 16;

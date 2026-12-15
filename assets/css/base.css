@@ -134,3 +134,17 @@ dialog form > div > * + * { margin-top: var(--s3); }
     .nav a { min-width: 44px; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* narrow phones: the four links get a row of their own instead of overlapping */
+@media (max-width: 480px) {
+    .topbar-inner { flex-wrap: wrap; height: auto; }
+    .brand { min-height: 48px; }
+    .brand span { display: inline; }
+    .topbar-actions { margin-left: auto; }
+    .nav { order: 1; flex: 1 0 100%; border-top: 1px solid var(--line); }
+    .nav a { flex: 1; min-height: 44px; }
+}
+/* on small screens a long form keeps its buttons in reach */
+@media (max-width: 720px), (max-height: 560px) {
+    dialog .dialog-actions { position: sticky; bottom: 0; margin: var(--s3) calc(-1 * var(--s4)) calc(-1 * var(--s4)); padding: var(--s3) var(--s4); background: var(--panel); border-top: 1px solid var(--line); }
+}
