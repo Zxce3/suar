@@ -1,4 +1,4 @@
-// The public page. It never knows the alert thresholds, so it only reports what is offline or down.
+// The public page. It never knows the alert thresholds; the server only says whether one is passed.
 app.innerHTML = '<p class="loading" role="status">Loading status…</p>';
 const view = { data: null };
 
@@ -7,6 +7,7 @@ function render() {
     const rank = (s) => (serverState(s) === 'offline' ? 'bad' : s.last_seen ? 'ok' : 'idle');
     const monitorRank = (m) => (!m.checked ? 'idle' : m.ok ? 'ok' : 'bad');
     const problems = d.servers.filter((s) => serverState(s) === 'offline').map((s) => ({ key: s.name, name: s.name, kind: 'off', text: 'offline, last seen ' + ago(s.last_seen) }))
+        .concat(d.servers.filter((s) => s.over_limit).map((s) => ({ key: 'o' + s.name, name: s.name, kind: 'bad', text: 'high resource use' })))
         .concat(d.monitors.filter((m) => m.checked && !m.ok).map((m) => ({ key: 'm' + m.name, name: m.name, kind: 'bad', text: 'is down' })));
     const nothing = !d.servers.length && !d.monitors.length;
     const services = problemsFirst(d.monitors, monitorRank).map((m) => {

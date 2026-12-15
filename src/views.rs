@@ -80,6 +80,24 @@ pub async fn servers(db: &Db, private: bool, now: i64) -> Result<Vec<Value>, sql
         .collect())
 }
 
+/// Public servers, flagged when over an alert limit. The limits themselves stay private.
+async fn public_servers(db: &Db, now: i64) -> Result<Vec<Value>, sqlx::Error> {
+    let limits = store::alert_settings(db).await?;
+    let mut views = servers(db, false, now).await?;
+    for view in &mut views {
+        let over = view["online"] == true
+            && ["cpu", "mem", "disk"].iter().any(|&key| {
+                let limit = limits.get(key).and_then(crate::loose::numeric).unwrap_or(0.0);
+                let value = view["live"].get(key).and_then(crate::loose::numeric).unwrap_or(0.0);
+                limit > 0.0 && value >= limit
+            });
+        if over {
+            view["over_limit"] = json!(true);
+        }
+    }
+    Ok(views)
+}
+
 pub async fn settings(db: &Db, config: &Config) -> Result<Value, sqlx::Error> {
     // Secrets are never sent back to the browser.
     let channel = |notify: &Value| {
@@ -117,7 +135,7 @@ pub async fn public_status(db: &Db, now: i64) -> Result<Option<Value>, sqlx::Err
     }
     Ok(Some(json!({
         "title": store::site_title(db).await?,
-        "servers": servers(db, false, now).await?,
+        "servers": public_servers(db, now).await?,
         "monitors": monitors,
         "time": now,
     })))

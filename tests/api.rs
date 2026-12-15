@@ -584,3 +584,23 @@ async fn extra_channels_are_saved_masked_and_validated() {
         .await;
     assert_eq!(r.status.as_u16(), 400);
 }
+
+#[tokio::test]
+async fn public_status_flags_a_server_over_its_limit_without_the_limit() {
+    let app = TestApp::new(&[]).await;
+    let mut c = app.admin().await;
+    let (id, token) = create(&app, &mut c, json!({"name": "box"})).await;
+    app.api(&mut c, "PATCH", &format!("/api/servers/{id}"), json!({"public": true}))
+        .await;
+    app.api(
+        &mut c,
+        "PATCH",
+        "/api/settings",
+        json!({"public_status": true, "alerts": {"cpu": 100, "mem": 100, "disk": 1}}),
+    )
+    .await;
+    report(&app, &token, payload()).await;
+    let body = app.get(&mut Client::default(), "/api/public").await;
+    assert_eq!(body.json()["servers"][0]["over_limit"], json!(true));
+    assert!(!body.body.contains("alerts"));
+}
