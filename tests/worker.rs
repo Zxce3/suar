@@ -24,6 +24,7 @@ async fn sink() -> (String, Hooks) {
             "/slow",
             get(|| async { tokio::time::sleep(Duration::from_secs(1)).await }),
         )
+        .route("/words", get(|| async { "service is healthy" }))
         .route("/teapot", get(|| async { axum::http::StatusCode::IM_A_TEAPOT }))
         .route("/hop", get(|| async { axum::response::Redirect::temporary("/slow") }))
         .route("/loop", get(|| async { axum::response::Redirect::temporary("/loop") }))
@@ -408,4 +409,25 @@ async fn every_configured_channel_gets_the_alert_and_fails_alone() {
         "the dead channel does not hold the other back"
     );
     assert_eq!(count(&app, "SELECT count(*) FROM outbox").await, 1);
+}
+
+#[tokio::test]
+async fn an_http_monitor_can_require_a_keyword() {
+    let (url, _) = sink().await;
+    let target = format!("{url}/words");
+    let found = worker::check_http(&target, Duration::from_secs(5), 0, "healthy", 0).await;
+    assert!(found.ok, "{found:?}");
+    let missing = worker::check_http(&target, Duration::from_secs(5), 0, "broken", 0).await;
+    assert_eq!((missing.ok, missing.error.as_str()), (false, "Keyword not found"));
+}
+
+#[test]
+fn certificate_days_left_are_counted_from_the_expiry_date() {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut params = rcgen::CertificateParams::new(vec!["example.test".to_owned()]).unwrap();
+    params.not_after = rcgen::date_time_ymd(2030, 1, 11);
+    let cert = params.self_signed(&key).unwrap();
+    let ten_days_before = 1_893_456_000; // 2030-01-01T00:00:00Z
+    assert_eq!(worker::cert_days_left(cert.der(), ten_days_before), Some(10));
+    assert_eq!(worker::cert_days_left(b"not a certificate", 0), None);
 }

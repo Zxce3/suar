@@ -35,13 +35,15 @@ function monitorForm(m = {}) {
         + '<label>Target</label><input type="text" name="target" required placeholder="https://example.com, host:port or hostname" value="' + esc(m.target) + '">'
         + '<div class="row"><div><label>Timeout (seconds)</label><input type="number" name="timeout" min="1" max="60" value="' + esc(m.timeout || 10) + '"></div>'
         + '<div><label>Expected HTTP status (0: any 2xx or 3xx)</label><input type="number" name="expect_status" min="0" max="599" value="' + esc(m.expect_status || 0) + '"></div></div>'
+        + '<div class="row for-http"><div><label>Page must contain (optional)</label><input type="text" name="keyword" maxlength="200" value="' + esc(m.keyword) + '"></div>'
+        + '<div><label>Warn when the certificate has fewer days left (0: off)</label><input type="number" name="cert_days" min="0" max="365" value="' + esc(m.cert_days || 0) + '"></div></div>'
         + '<label class="check"><input type="checkbox" name="enabled"' + (m.enabled === false ? '' : ' checked') + '> Enabled</label>'
         + '<label class="check"><input type="checkbox" name="public"' + (m.public ? ' checked' : '') + '> Show on the public status page</label>';
 }
 
 function monitorPayload(form) {
     const f = formData(form);
-    return { name: f.name, type: f.type, target: f.target, interval: +f.interval, timeout: +f.timeout, expect_status: +f.expect_status, enabled: !!f.enabled, public: !!f.public };
+    return { name: f.name, type: f.type, target: f.target, interval: +f.interval, timeout: +f.timeout, expect_status: +f.expect_status, keyword: f.keyword, cert_days: +f.cert_days, enabled: !!f.enabled, public: !!f.public };
 }
 
 const reload = poll(10000, async () => {

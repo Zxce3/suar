@@ -47,13 +47,24 @@ fn describe(e: &dyn std::error::Error) -> String {
     text
 }
 
-async fn check_http(target: &str, timeout: Duration, expect: i64) -> CheckResult {
+/// How much of a response is searched for the keyword.
+const KEYWORD_LIMIT: usize = 1024 * 1024;
+
+/// Whole days until the DER certificate expires, `None` if it cannot be read.
+pub fn cert_days_left(der: &[u8], now: i64) -> Option<i64> {
+    let (_, cert) = x509_parser::parse_x509_certificate(der).ok()?;
+    Some((cert.validity().not_after.timestamp() - now).div_euclid(86400))
+}
+
+/// One HTTP check. An empty `keyword` and a `cert_days` of 0 switch those checks off.
+pub async fn check_http(target: &str, timeout: Duration, expect: i64, keyword: &str, cert_days: i64) -> CheckResult {
     let client = crate::http::builder()
         .user_agent(format!("suar-monitor/{}", crate::VERSION))
         .redirect(reqwest::redirect::Policy::limited(3))
         .timeout(timeout)
         // A fresh connection every time, so latency includes connecting.
         .pool_max_idle_per_host(0)
+        .tls_info(cert_days > 0)
         .build();
     let client = match client {
         Ok(client) => client,
@@ -70,10 +81,20 @@ async fn check_http(target: &str, timeout: Duration, expect: i64) -> CheckResult
         }
     };
     let status = response.status().as_u16();
-    // Read the body like curl does, without keeping it.
+    let expires_in = response
+        .extensions()
+        .get::<reqwest::tls::TlsInfo>()
+        .and_then(|tls| tls.peer_certificate())
+        .and_then(|der| cert_days_left(der, crate::web::now()));
+    // Read the body like curl does, keeping it only when a keyword has to be found.
+    let mut body = Vec::new();
     loop {
         match response.chunk().await {
-            Ok(Some(_)) => {}
+            Ok(Some(chunk)) => {
+                if !keyword.is_empty() && body.len() < KEYWORD_LIMIT {
+                    body.extend_from_slice(&chunk);
+                }
+            }
             Ok(None) => break,
             Err(e) => {
                 return CheckResult {
@@ -84,20 +105,26 @@ async fn check_http(target: &str, timeout: Duration, expect: i64) -> CheckResult
             }
         }
     }
-    let ok = if expect > 0 {
+    let expected = if expect > 0 {
         i64::from(status) == expect
     } else {
         (200..400).contains(&status)
     };
+    let error = if !expected {
+        format!("Unexpected status {status}")
+    } else if !keyword.is_empty() && !String::from_utf8_lossy(&body).contains(keyword) {
+        "Keyword not found".to_owned()
+    } else {
+        match expires_in {
+            Some(days) if days < cert_days => format!("Certificate expires in {days} days"),
+            _ => String::new(),
+        }
+    };
     CheckResult {
-        ok,
+        ok: error.is_empty(),
         status,
         latency: millis(started),
-        error: if ok {
-            String::new()
-        } else {
-            format!("Unexpected status {status}")
-        },
+        error,
     }
 }
 
@@ -164,7 +191,7 @@ async fn check_ping(target: &str, timeout: Duration) -> CheckResult {
 pub async fn check(kind: &str, target: &str, timeout: i64, expect_status: i64) -> CheckResult {
     let timeout = Duration::from_secs(timeout.clamp(1, 60) as u64);
     match kind {
-        "http" => check_http(target, timeout, expect_status).await,
+        "http" => check_http(target, timeout, expect_status, "", 0).await,
         "tcp" => check_tcp(target, timeout).await,
         "ping" => check_ping(target, timeout).await,
         _ => failed("Unknown monitor type"),
@@ -211,7 +238,15 @@ pub async fn run_due_monitors(db: &Db, now: i64) -> Result<(), Error> {
         checks.spawn(async move {
             let _slot = limit.acquire_owned().await;
             let deadline = Duration::from_secs(m.timeout.clamp(1, 60) as u64 + 10);
-            let result = tokio::time::timeout(deadline, check(&m.kind, &m.target, m.timeout, m.expect_status))
+            let run = async {
+                if m.kind == "http" {
+                    let timeout = Duration::from_secs(m.timeout.clamp(1, 60) as u64);
+                    check_http(&m.target, timeout, m.expect_status, &m.keyword, m.cert_days).await
+                } else {
+                    check(&m.kind, &m.target, m.timeout, m.expect_status).await
+                }
+            };
+            let result = tokio::time::timeout(deadline, run)
                 .await
                 .unwrap_or_else(|_| failed("Check timed out"));
             (m, result)
@@ -332,7 +367,15 @@ pub async fn evaluate_alerts(
 
     for m in store::monitors(db).await?.into_iter().filter(|m| m.enabled) {
         if m.fail_streak as f64 >= setting("monitor_fails").max(1.0) {
-            let message = format!("Monitor {} ({}) is down", m.name, m.target);
+            let reason: Option<(String,)> =
+                sqlx::query_as("SELECT error FROM monitor_results WHERE monitor = ? ORDER BY ts DESC LIMIT 1")
+                    .bind(&m.id)
+                    .fetch_optional(db)
+                    .await?;
+            let mut message = format!("Monitor {} ({}) is down", m.name, m.target);
+            if let Some((reason,)) = reason.filter(|r| r.0.starts_with("Certificate") || r.0.starts_with("Keyword")) {
+                message = format!("{message}: {reason}");
+            }
             alerts.raise("monitor", &m.id, &m.name, message).await?;
         } else if m.last_run > 0 && m.fail_streak == 0 {
             alerts

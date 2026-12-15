@@ -325,7 +325,7 @@ async fn update_server(ctx: &Ctx, id: &str, change: &ServerChange) -> Result<(),
 
 async fn update_monitor(ctx: &Ctx, id: &str, m: &Monitor) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE monitors SET name = ?, type = ?, target = ?, interval = ?, timeout = ?, expect_status = ?, enabled = ?, public = ? WHERE id = ?",
+        "UPDATE monitors SET name = ?, type = ?, target = ?, interval = ?, timeout = ?, expect_status = ?, enabled = ?, public = ?, keyword = ?, cert_days = ? WHERE id = ?",
     )
     .bind(&m.name)
     .bind(&m.kind)
@@ -335,6 +335,8 @@ async fn update_monitor(ctx: &Ctx, id: &str, m: &Monitor) -> Result<(), sqlx::Er
     .bind(m.expect_status)
     .bind(m.enabled)
     .bind(m.public)
+    .bind(&m.keyword)
+    .bind(m.cert_days)
     .bind(id)
     .execute(&ctx.state.db)
     .await?;

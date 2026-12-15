@@ -52,7 +52,7 @@ pub async fn monitor(db: &Db, m: &Monitor, now: i64) -> Result<Value, sqlx::Erro
         .iter()
         .map(|&(ts, ok, latency)| json!({"ts": ts, "ok": ok, "latency": num(latency)}))
         .collect();
-    Ok(json!({
+    let mut view = json!({
         "id": m.id, "name": m.name, "type": m.kind, "target": m.target,
         "interval": m.interval, "timeout": m.timeout, "expect_status": m.expect_status,
         "enabled": m.enabled, "public": m.public,
@@ -60,7 +60,15 @@ pub async fn monitor(db: &Db, m: &Monitor, now: i64) -> Result<Value, sqlx::Erro
         "fail_streak": m.fail_streak,
         "uptime24": uptime,
         "recent": recent,
-    }))
+    });
+    // Optional checks appear only when set, so the usual payload is unchanged.
+    if !m.keyword.is_empty() {
+        view["keyword"] = json!(m.keyword);
+    }
+    if m.cert_days > 0 {
+        view["cert_days"] = json!(m.cert_days);
+    }
+    Ok(view)
 }
 
 pub async fn servers(db: &Db, private: bool, now: i64) -> Result<Vec<Value>, sqlx::Error> {
