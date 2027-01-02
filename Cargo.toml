@@ -17,7 +17,7 @@ getrandom = "0.4"
 hmac = "0.13"
 ipnet = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy"] }
-rpassword = "7"
+rpassword = "8"
 rust-embed = { version = "8", features = ["include-exclude"] }
 rustix = { version = "1", features = ["fs", "system"] }
 serde = { version = "1", features = ["derive"] }
